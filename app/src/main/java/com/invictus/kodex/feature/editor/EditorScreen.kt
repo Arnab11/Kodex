@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -266,7 +267,27 @@ fun EditorScreen(
     }
 
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { event ->
+        modifier = modifier
+            .onKeyEvent { event ->
+                if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                    if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                        when {
+                            showQuickOpen -> showQuickOpen = false
+                            showFind -> showFind = false
+                            handle.editor?.cursor?.isSelected == true -> {
+                                handle.editor?.let { editor ->
+                                    val c = editor.cursor
+                                    editor.setSelection(c.rightLine, c.rightColumn, false)
+                                }
+                            }
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            .onPreviewKeyEvent { event ->
             val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
             val action = matched ?: when {
                 com.invictus.kodex.core.editor.KeyCombo(

@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -500,6 +501,16 @@ fun WorkspaceScreen(
             .focusRequester(rootFocusRequester)
             .onFocusChanged { hasDescendantFocus = it.hasFocus }
             .focusable()
+            .onKeyEvent { event ->
+                if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                    if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && state.renaming != null) {
+                        viewModel.onEvent(FileTreeEvent.CancelRename)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
             .onPreviewKeyEvent { event ->
                 val keybindings = editorViewModel.keybindings.value
                 val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)

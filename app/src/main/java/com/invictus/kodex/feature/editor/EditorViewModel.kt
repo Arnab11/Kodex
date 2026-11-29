@@ -118,6 +118,55 @@ class EditorViewModel(
         viewModelScope.launch { settingsStore.setHighlightCurrentLine(enabled) }
     }
 
+    val wordWrapEnabled: StateFlow<Boolean> = settingsStore.wordWrapEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setWordWrapEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setWordWrapEnabled(enabled) }
+    }
+
+    val tabSize: StateFlow<Int> = settingsStore.tabSize
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 4)
+
+    fun setTabSize(size: Int) {
+        viewModelScope.launch { settingsStore.setTabSize(size) }
+    }
+
+    val indentGuidesEnabled: StateFlow<Boolean> = settingsStore.indentGuidesEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setIndentGuidesEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setIndentGuidesEnabled(enabled) }
+    }
+
+    val trimTrailingWhitespace: StateFlow<Boolean> = settingsStore.trimTrailingWhitespace
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setTrimTrailingWhitespace(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setTrimTrailingWhitespace(enabled) }
+    }
+
+    val insertFinalNewline: StateFlow<Boolean> = settingsStore.insertFinalNewline
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setInsertFinalNewline(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setInsertFinalNewline(enabled) }
+    }
+
+    val showStatusBar: StateFlow<Boolean> = settingsStore.showStatusBar
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setShowStatusBar(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setShowStatusBar(enabled) }
+    }
+
+    val showBreadcrumbs: StateFlow<Boolean> = settingsStore.showBreadcrumbs
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setShowBreadcrumbs(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setShowBreadcrumbs(enabled) }
+    }
+
     /** Settings screen "Font size" slider; also the last size the user zoomed to anywhere. */
     val fontSizePx: StateFlow<Float> = settingsStore.fontSizePx
         .map(::clampFontPx)
@@ -756,6 +805,18 @@ class EditorViewModel(
         viewModelScope.launch { saveBuffers(paths) }
     }
 
+    private fun formatForSave(text: String, trimTrailing: Boolean, finalNewline: Boolean): String {
+        var out = if (trimTrailing) {
+            text.split('\n').joinToString("\n") { it.trimEnd(' ', '\t', '\r') }
+        } else {
+            text
+        }
+        if (finalNewline && out.isNotEmpty() && !out.endsWith('\n')) {
+            out += '\n'
+        }
+        return out
+    }
+
     /** Saves each buffer; returns true only if every one succeeded. */
     private suspend fun saveBuffers(paths: List<String>): Boolean {
         var allOk = true
@@ -764,7 +825,12 @@ class EditorViewModel(
             val buffer = buffers[path] ?: continue
             // Snapshot on the main thread (the editor mutates Content there), write on IO. For a
             // paged buffer this is every page merged, not just the one currently on screen.
-            val text = buffer.snapshotForSave()
+            val rawText = buffer.snapshotForSave()
+            val text = if (!buffer.isPaged) {
+                formatForSave(rawText, trimTrailingWhitespace.value, insertFinalNewline.value)
+            } else {
+                rawText
+            }
             val revision = buffer.revision
             // Hashing happens alongside the write, not after: cheap at the old 32MB cap, but a
             // paged file can be up to TextFileIo.HARD_MAX_BYTES and shouldn't hash on the main

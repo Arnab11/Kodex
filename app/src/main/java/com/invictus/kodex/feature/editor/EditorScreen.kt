@@ -137,7 +137,17 @@ fun EditorScreen(
     val pairCursorEnabled by viewModel.pairCursorEnabled.collectAsStateWithLifecycle()
     val lineSpacingMultiplier by viewModel.lineSpacingMultiplier.collectAsStateWithLifecycle()
     val highlightCurrentLine by viewModel.highlightCurrentLine.collectAsStateWithLifecycle()
+    val wordWrapEnabled by viewModel.wordWrapEnabled.collectAsStateWithLifecycle()
+    val tabSize by viewModel.tabSize.collectAsStateWithLifecycle()
+    val indentGuidesEnabled by viewModel.indentGuidesEnabled.collectAsStateWithLifecycle()
+    val showStatusBar by viewModel.showStatusBar.collectAsStateWithLifecycle()
+    val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
+    var showGoToLine by remember { mutableStateOf(false) }
+    var showQuickOpen by remember { mutableStateOf(false) }
+    var cursorLine by remember { mutableIntStateOf(1) }
+    var cursorColumn by remember { mutableIntStateOf(1) }
     // "Run file": saves, then runs the active file in a visible Termux session (same folder).
     val termuxProblem: () -> Unit = {
         scope.launch {
@@ -260,6 +270,26 @@ fun EditorScreen(
                 }
                 com.invictus.kodex.core.editor.KeyAction.SAVE_ALL -> {
                     viewModel.onEvent(EditorEvent.SaveAll)
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.COMMAND_PALETTE -> {
+                    showCommandPalette = true
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.QUICK_OPEN -> {
+                    showQuickOpen = true
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.GO_TO_LINE -> {
+                    if (activeBuffer != null) {
+                        showGoToLine = true
+                        true
+                    } else {
+                        false
+                    }
+                }
+                com.invictus.kodex.core.editor.KeyAction.TOGGLE_WORD_WRAP -> {
+                    viewModel.setWordWrapEnabled(!wordWrapEnabled)
                     true
                 }
                 com.invictus.kodex.core.editor.KeyAction.OPEN_FILE -> {
@@ -521,6 +551,8 @@ fun EditorScreen(
                         activePath = state.activePath,
                         anyDirty = state.tabs.any { it.dirty },
                         onOpenFile = { showFileSearch = true },
+                        onCommandPalette = { showCommandPalette = true },
+                        onGoToLine = { showGoToLine = true },
                         onEvent = viewModel::onEvent,
                         onOpenSettings = onOpenSettings,
                     )
@@ -538,6 +570,9 @@ fun EditorScreen(
         ) {
             if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             TabBar(state = state, onEvent = viewModel::onEvent)
+            if (showBreadcrumbs && activePath != null) {
+                EditorBreadcrumbsBar(path = activePath, projectRoot = projectRoot)
+            }
             active?.let { tab ->
                 ExternalChangeBanner(tab = tab, onEvent = viewModel::onEvent)
             }
@@ -577,31 +612,6 @@ fun EditorScreen(
                     },
                 )
             }
-            if (showFind) {
-                FindReplacePanel(
-                    state = findState,
-                    onQueryChange = { findState.query = it },
-                    onFindNext = { try { handle.editor?.searcher?.gotoNext() } catch (_: Exception) {} },
-                    onFindPrevious = { try { handle.editor?.searcher?.gotoPrevious() } catch (_: Exception) {} },
-                    onReplace = {
-                        try {
-                            handle.editor?.searcher?.replaceCurrentMatch(findState.replacement)
-                        } catch (_: Exception) {
-                        }
-                    },
-                    onReplaceAll = {
-                        try {
-                            handle.editor?.searcher?.replaceAll(findState.replacement)
-                        } catch (_: Exception) {
-                        }
-                    },
-                    onClose = {
-                        showFind = false
-                        handle.editor?.searcher?.stopSearch()
-                        findState.reset()
-                    },
-                )
-            }
             val editorPaneContent: @Composable (Modifier) -> Unit = { m ->
                 Column(modifier = m) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -624,6 +634,13 @@ fun EditorScreen(
                                         magnifierEnabled = magnifierEnabled,
                                         lineSpacingMultiplier = lineSpacingMultiplier,
                                         highlightCurrentLine = highlightCurrentLine,
+                                        wordWrapEnabled = wordWrapEnabled,
+                                        tabSize = tabSize,
+                                        indentGuidesEnabled = indentGuidesEnabled,
+                                        onCursorChanged = { line, col ->
+                                            cursorLine = line
+                                            cursorColumn = col
+                                        },
                                         handle = handle,
                                         onEdited = {
                                             viewModel.onEdited(path)
@@ -721,12 +738,58 @@ fun EditorScreen(
                             }
                         }
                     }
+                    if (showFind) {
+                        FindReplacePanel(
+                            state = findState,
+                            onQueryChange = { findState.query = it },
+                            onFindNext = { try { handle.editor?.searcher?.gotoNext() } catch (_: Exception) {} },
+                            onFindPrevious = { try { handle.editor?.searcher?.gotoPrevious() } catch (_: Exception) {} },
+                            onReplace = {
+                                try {
+                                    handle.editor?.searcher?.replaceCurrentMatch(findState.replacement)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            onReplaceAll = {
+                                try {
+                                    handle.editor?.searcher?.replaceAll(findState.replacement)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            onClose = {
+                                showFind = false
+                                handle.editor?.searcher?.stopSearch()
+                                findState.reset()
+                            },
+                        )
+                    }
                     if (activePath != null && symbolBarVisible) {
                         SymbolBar(
                             handle = handle,
                             symbols = symbolBar,
                             pairCursorEnabled = pairCursorEnabled,
                             onCustomize = { showSymbolCustomize = true },
+                        )
+                    }
+                    if (showStatusBar && activeBuffer != null) {
+                        EditorStatusBar(
+                            line = cursorLine,
+                            column = cursorColumn,
+                            tabSize = tabSize,
+                            charsetName = activeBuffer.charset.displayName(),
+                            lineEnding = activeBuffer.lineEnding.name,
+                            wordWrap = wordWrapEnabled,
+                            languageLabel = File(activeBuffer.file.name).extension.uppercase().ifEmpty { "TXT" },
+                            onGoToLine = { showGoToLine = true },
+                            onCycleTabSize = {
+                                val next = when (tabSize) {
+                                    2 -> 4
+                                    4 -> 8
+                                    else -> 2
+                                }
+                                viewModel.setTabSize(next)
+                            },
+                            onToggleWordWrap = { viewModel.setWordWrapEnabled(!wordWrapEnabled) },
                         )
                     }
                 }
@@ -781,7 +844,7 @@ fun EditorScreen(
         }
     }
 
-    if (showFileSearch) {
+            if (showFileSearch) {
         com.invictus.kodex.feature.project.OpenFileSheet(
             root = projectRoot ?: activePath?.let { File(it).parentFile } ?: android.os.Environment.getExternalStorageDirectory(),
             onOpen = { file ->
@@ -789,6 +852,105 @@ fun EditorScreen(
                 viewModel.onEvent(EditorEvent.Open(file))
             },
             onDismiss = { showFileSearch = false },
+        )
+    }
+
+    if (showQuickOpen && projectRoot != null) {
+        com.invictus.kodex.feature.search.FileSearchOverlay(
+            root = projectRoot,
+            onOpen = { file ->
+                showQuickOpen = false
+                viewModel.onEvent(EditorEvent.Open(file))
+            },
+            onDismiss = { showQuickOpen = false },
+            onLocateInTree = { file ->
+                showQuickOpen = false
+                com.invictus.kodex.feature.search.SearchBus.requestReveal(file)
+                if (!isTablet) onBack()
+            },
+        )
+        androidx.activity.compose.BackHandler { showQuickOpen = false }
+    }
+
+    if (showGoToLine && activeBuffer != null) {
+        GoToLineDialog(
+            maxLine = activeBuffer.content.lineCount,
+            onGoTo = { lineOneBased, colOneBased ->
+                val editor = handle.editor ?: return@GoToLineDialog
+                val targetLine = (lineOneBased - 1).coerceIn(0, (editor.text.lineCount - 1).coerceAtLeast(0))
+                val targetCol = (colOneBased - 1).coerceIn(0, editor.text.getColumnCount(targetLine))
+                editor.setSelection(targetLine, targetCol, true)
+                cursorLine = targetLine + 1
+                cursorColumn = targetCol + 1
+            },
+            onDismiss = { showGoToLine = false },
+        )
+    }
+
+    if (showCommandPalette) {
+        val shortcutOf = { action: com.invictus.kodex.core.editor.KeyAction ->
+            (keybindings[action] ?: action.defaultBinding).displayLabel()
+        }
+        val commands = remember(activePath, active?.dirty, wordWrapEnabled, terminalEnabled, keybindings) {
+            buildList {
+                add(PaletteCommand("save", context.getString(R.string.shortcut_save), shortcutOf(com.invictus.kodex.core.editor.KeyAction.SAVE), enabled = active?.dirty == true) {
+                    viewModel.onEvent(EditorEvent.SaveActive)
+                })
+                add(PaletteCommand("save_all", context.getString(R.string.shortcut_save_all), shortcutOf(com.invictus.kodex.core.editor.KeyAction.SAVE_ALL), enabled = state.tabs.any { it.dirty }) {
+                    viewModel.onEvent(EditorEvent.SaveAll)
+                })
+                add(PaletteCommand("open_file", context.getString(R.string.shortcut_open_file), shortcutOf(com.invictus.kodex.core.editor.KeyAction.OPEN_FILE)) {
+                    showFileSearch = true
+                })
+                if (projectRoot != null) {
+                    add(PaletteCommand("quick_open", context.getString(R.string.shortcut_quick_open), shortcutOf(com.invictus.kodex.core.editor.KeyAction.QUICK_OPEN)) {
+                        showQuickOpen = true
+                    })
+                }
+                if (onOpenFolder != null) {
+                    add(PaletteCommand("open_folder", context.getString(R.string.shortcut_open_folder), shortcutOf(com.invictus.kodex.core.editor.KeyAction.OPEN_FOLDER)) {
+                        onOpenFolder()
+                    })
+                }
+                add(PaletteCommand("go_to_line", context.getString(R.string.shortcut_go_to_line), shortcutOf(com.invictus.kodex.core.editor.KeyAction.GO_TO_LINE), enabled = activeBuffer != null) {
+                    showGoToLine = true
+                })
+                add(PaletteCommand("find", context.getString(R.string.shortcut_find), shortcutOf(com.invictus.kodex.core.editor.KeyAction.FIND)) {
+                    showFind = true
+                })
+                add(PaletteCommand("toggle_wrap", context.getString(R.string.shortcut_toggle_word_wrap), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_WORD_WRAP)) {
+                    viewModel.setWordWrapEnabled(!wordWrapEnabled)
+                })
+                add(PaletteCommand("toggle_comment", context.getString(R.string.shortcut_toggle_comment), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_COMMENT), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.ToggleCommentAction.perform(it, activePath, context) }
+                })
+                add(PaletteCommand("duplicate_line", context.getString(R.string.qa_duplicate_line), shortcutOf(com.invictus.kodex.core.editor.KeyAction.COPY_LINE_DOWN), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.DuplicateLineAction.perform(it, activePath, context) }
+                })
+                add(PaletteCommand("delete_line", context.getString(R.string.shortcut_delete_line), shortcutOf(com.invictus.kodex.core.editor.KeyAction.DELETE_LINE), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.DeleteLineAction.perform(it, activePath, context) }
+                })
+                if (onToggleSidebar != null) {
+                    add(PaletteCommand("toggle_sidebar", context.getString(R.string.shortcut_toggle_sidebar), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR)) {
+                        onToggleSidebar()
+                    })
+                }
+                if (terminalEnabled) {
+                    add(PaletteCommand("toggle_terminal", context.getString(R.string.shortcut_toggle_terminal), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_TERMINAL)) {
+                        showTerminalSplit = !showTerminalSplit
+                    })
+                }
+                add(PaletteCommand("close_tab", context.getString(R.string.shortcut_close_tab), shortcutOf(com.invictus.kodex.core.editor.KeyAction.CLOSE_TAB), enabled = activePath != null) {
+                    activePath?.let { viewModel.onEvent(EditorEvent.CloseTab(it)) }
+                })
+                add(PaletteCommand("settings", context.getString(R.string.shortcut_open_settings), shortcutOf(com.invictus.kodex.core.editor.KeyAction.OPEN_SETTINGS)) {
+                    onOpenSettings()
+                })
+            }
+        }
+        CommandPaletteDialog(
+            commands = commands,
+            onDismiss = { showCommandPalette = false },
         )
     }
 
@@ -869,6 +1031,8 @@ private fun EditorOverflowMenu(
     activePath: String?,
     anyDirty: Boolean,
     onOpenFile: () -> Unit,
+    onCommandPalette: () -> Unit,
+    onGoToLine: () -> Unit,
     onEvent: (EditorEvent) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -879,11 +1043,28 @@ private fun EditorOverflowMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
+                text = { Text(stringResource(R.string.shortcut_command_palette)) },
+                leadingIcon = { Icon(XIcons.Search, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onCommandPalette()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.menu_open_file)) },
                 leadingIcon = { Icon(XIcons.InsertDriveFile, contentDescription = null) },
                 onClick = {
                     open = false
                     onOpenFile()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.shortcut_go_to_line)) },
+                leadingIcon = { Icon(XIcons.Code, contentDescription = null) },
+                enabled = activePath != null,
+                onClick = {
+                    open = false
+                    onGoToLine()
                 },
             )
             HorizontalDivider()
@@ -1170,6 +1351,104 @@ private fun UnsavedChangesDialog(pending: PendingClose, onEvent: (EditorEvent) -
             }
         },
     )
+}
+
+@Composable
+private fun EditorBreadcrumbsBar(path: String, projectRoot: File?) {
+    val relative = remember(path, projectRoot?.path) {
+        val rootPath = projectRoot?.path
+        if (rootPath != null && path.startsWith("$rootPath/")) {
+            path.removePrefix("$rootPath/").split('/')
+        } else {
+            listOfNotNull(File(path).parentFile?.name, File(path).name)
+        }
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            relative.forEachIndexed { index, segment ->
+                val isLast = index == relative.lastIndex
+                Text(
+                    text = segment,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                if (!isLast) {
+                    Text(
+                        text = "›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorStatusBar(
+    line: Int,
+    column: Int,
+    tabSize: Int,
+    charsetName: String,
+    lineEnding: String,
+    wordWrap: Boolean,
+    languageLabel: String,
+    onGoToLine: () -> Unit,
+    onCycleTabSize: () -> Unit,
+    onToggleWordWrap: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Ln $line, Col $column",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable(onClick = onGoToLine).padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Text(
+                text = "Spaces: $tabSize",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable(onClick = onCycleTabSize).padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Text(
+                text = charsetName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = lineEnding,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (wordWrap) "Wrap: On" else "Wrap: Off",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (wordWrap) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable(onClick = onToggleWordWrap).padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Text(
+                text = languageLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private const val FIND_DEBOUNCE_MS = 300L

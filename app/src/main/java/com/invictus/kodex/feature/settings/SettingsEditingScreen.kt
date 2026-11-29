@@ -48,6 +48,13 @@ fun SettingsEditingScreen(
     val autoPreviewEnabled by viewModel.autoPreviewEnabled.collectAsStateWithLifecycle()
     val lineSpacingMultiplier by viewModel.lineSpacingMultiplier.collectAsStateWithLifecycle()
     val highlightCurrentLine by viewModel.highlightCurrentLine.collectAsStateWithLifecycle()
+    val wordWrapEnabled by viewModel.wordWrapEnabled.collectAsStateWithLifecycle()
+    val tabSize by viewModel.tabSize.collectAsStateWithLifecycle()
+    val indentGuidesEnabled by viewModel.indentGuidesEnabled.collectAsStateWithLifecycle()
+    val trimTrailingWhitespace by viewModel.trimTrailingWhitespace.collectAsStateWithLifecycle()
+    val insertFinalNewline by viewModel.insertFinalNewline.collectAsStateWithLifecycle()
+    val showStatusBar by viewModel.showStatusBar.collectAsStateWithLifecycle()
+    val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -151,6 +158,67 @@ fun SettingsEditingScreen(
                         steps = 9,
                     )
                 }
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_word_wrap),
+                    subtitle = stringResource(R.string.settings_word_wrap_desc),
+                    checked = wordWrapEnabled,
+                    onCheckedChange = { viewModel.setWordWrapEnabled(it) },
+                )
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_indent_guides),
+                    subtitle = stringResource(R.string.settings_indent_guides_desc),
+                    checked = indentGuidesEnabled,
+                    onCheckedChange = { viewModel.setIndentGuidesEnabled(it) },
+                )
+                SettingsDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_tab_size),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    listOf(2, 4, 8).forEach { size ->
+                        androidx.compose.material3.FilterChip(
+                            selected = tabSize == size,
+                            onClick = { viewModel.setTabSize(size) },
+                            label = { Text("$size") },
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_show_status_bar),
+                    subtitle = stringResource(R.string.settings_show_status_bar_desc),
+                    checked = showStatusBar,
+                    onCheckedChange = { viewModel.setShowStatusBar(it) },
+                )
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_show_breadcrumbs),
+                    subtitle = stringResource(R.string.settings_show_breadcrumbs_desc),
+                    checked = showBreadcrumbs,
+                    onCheckedChange = { viewModel.setShowBreadcrumbs(it) },
+                )
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_trim_trailing_ws),
+                    subtitle = stringResource(R.string.settings_trim_trailing_ws_desc),
+                    checked = trimTrailingWhitespace,
+                    onCheckedChange = { viewModel.setTrimTrailingWhitespace(it) },
+                )
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_insert_final_newline),
+                    subtitle = stringResource(R.string.settings_insert_final_newline_desc),
+                    checked = insertFinalNewline,
+                    onCheckedChange = { viewModel.setInsertFinalNewline(it) },
+                )
             }
         }
     }

@@ -147,6 +147,8 @@
     <string name="settings_indent_guides_desc">Show vertical block lines and bracket matching</string>
     <string name="settings_code_folding">Code folding</string>
     <string name="settings_code_folding_desc">Collapse and expand brace and import blocks in the gutter</string>
+    <string name="settings_bracket_colorization">Bracket pair colorization</string>
+    <string name="settings_bracket_colorization_desc">Colorise matching (), [], and {} braces by nesting depth</string>
     <string name="settings_show_status_bar">Status bar</string>
     <string name="settings_show_status_bar_desc">Show cursor position, encoding, and wrap info below the editor</string>
     <string name="settings_show_breadcrumbs">Breadcrumbs</string>
@@ -272,6 +274,13 @@
     <string name="shortcut_unfold">Unfold region</string>
     <string name="shortcut_fold_all">Fold all</string>
     <string name="shortcut_unfold_all">Unfold all</string>
+    <string name="palette_toggle_bracket_colorization">Toggle bracket pair colorization</string>
+    <string name="palette_toggle_code_folding">Toggle code folding</string>
+    <string name="palette_toggle_indent_guides">Toggle indent guides</string>
+    <string name="palette_toggle_current_line">Toggle highlight current line</string>
+    <string name="palette_toggle_autocomplete">Toggle autocomplete</string>
+    <string name="palette_toggle_status_bar">Toggle status bar</string>
+    <string name="palette_toggle_breadcrumbs">Toggle breadcrumbs</string>
 
     <!-- strings_m4_part6.xml -->
     <string name="editor_external_modified">"%1$s" changed on disk</string>

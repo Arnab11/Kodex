@@ -146,6 +146,13 @@ class EditorViewModel(
         viewModelScope.launch { settingsStore.setCodeFoldingEnabled(enabled) }
     }
 
+    val bracketColorizationEnabled: StateFlow<Boolean> = settingsStore.bracketColorizationEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setBracketColorizationEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setBracketColorizationEnabled(enabled) }
+    }
+
     val trimTrailingWhitespace: StateFlow<Boolean> = settingsStore.trimTrailingWhitespace
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

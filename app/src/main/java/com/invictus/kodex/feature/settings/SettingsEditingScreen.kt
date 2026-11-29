@@ -52,6 +52,7 @@ fun SettingsEditingScreen(
     val tabSize by viewModel.tabSize.collectAsStateWithLifecycle()
     val indentGuidesEnabled by viewModel.indentGuidesEnabled.collectAsStateWithLifecycle()
     val codeFoldingEnabled by viewModel.codeFoldingEnabled.collectAsStateWithLifecycle()
+    val bracketColorizationEnabled by viewModel.bracketColorizationEnabled.collectAsStateWithLifecycle()
     val trimTrailingWhitespace by viewModel.trimTrailingWhitespace.collectAsStateWithLifecycle()
     val insertFinalNewline by viewModel.insertFinalNewline.collectAsStateWithLifecycle()
     val showStatusBar by viewModel.showStatusBar.collectAsStateWithLifecycle()
@@ -179,6 +180,13 @@ fun SettingsEditingScreen(
                     subtitle = stringResource(R.string.settings_code_folding_desc),
                     checked = codeFoldingEnabled,
                     onCheckedChange = { viewModel.setCodeFoldingEnabled(it) },
+                )
+                SettingsDivider()
+                SwitchSettingRow(
+                    title = stringResource(R.string.settings_bracket_colorization),
+                    subtitle = stringResource(R.string.settings_bracket_colorization_desc),
+                    checked = bracketColorizationEnabled,
+                    onCheckedChange = { viewModel.setBracketColorizationEnabled(it) },
                 )
                 SettingsDivider()
                 Row(

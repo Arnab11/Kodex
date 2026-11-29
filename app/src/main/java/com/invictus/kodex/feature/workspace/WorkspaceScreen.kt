@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.invictus.kodex.feature.editor.EditorEvent
@@ -478,8 +479,25 @@ fun WorkspaceScreen(
             }
         }
 
+        val sidebarShortcutModifier = Modifier.onPreviewKeyEvent { event ->
+            val keybindings = editorViewModel.keybindings.value
+            val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
+            val isToggle = matched == com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR ||
+                (matched == null && com.invictus.kodex.core.editor.KeyCombo(
+                    android.view.KeyEvent.KEYCODE_B,
+                    ctrl = true,
+                    shift = true,
+                ).matches(event))
+            if (isToggle) {
+                sidebarCollapsed = !sidebarCollapsed
+                true
+            } else {
+                false
+            }
+        }
+
         if (sidebarCollapsed) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(sidebarShortcutModifier)) {
                 if (editorState.tabs.isNotEmpty()) {
                     EditorScreen(
                         viewModel = editorViewModel,
@@ -530,7 +548,7 @@ fun WorkspaceScreen(
                 }
             }
 
-            Row(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize().then(sidebarShortcutModifier)) {
                 if (!sidebarOnRight) {
                     Box(Modifier.width(sidebarWidthDp.dp).fillMaxHeight()) {
                         sidebarPane()

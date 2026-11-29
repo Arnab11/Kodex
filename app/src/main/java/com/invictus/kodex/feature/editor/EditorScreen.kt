@@ -141,6 +141,7 @@ fun EditorScreen(
     val tabSize by viewModel.tabSize.collectAsStateWithLifecycle()
     val indentGuidesEnabled by viewModel.indentGuidesEnabled.collectAsStateWithLifecycle()
     val codeFoldingEnabled by viewModel.codeFoldingEnabled.collectAsStateWithLifecycle()
+    val bracketColorizationEnabled by viewModel.bracketColorizationEnabled.collectAsStateWithLifecycle()
     val showStatusBar by viewModel.showStatusBar.collectAsStateWithLifecycle()
     val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
@@ -262,9 +263,21 @@ fun EditorScreen(
 
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { event ->
-            val action = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
-                ?: return@onPreviewKeyEvent false
-            when (action) {
+            val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
+            val action = matched ?: when {
+                com.invictus.kodex.core.editor.KeyCombo(
+                    android.view.KeyEvent.KEYCODE_EQUALS,
+                    ctrl = true,
+                    shift = true,
+                ).matches(event) -> com.invictus.kodex.core.editor.KeyAction.ZOOM_IN
+                com.invictus.kodex.core.editor.KeyCombo(
+                    android.view.KeyEvent.KEYCODE_B,
+                    ctrl = true,
+                    shift = true,
+                ).matches(event) -> com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR
+                else -> null
+            }
+            when (action ?: return@onPreviewKeyEvent false) {
                 com.invictus.kodex.core.editor.KeyAction.SAVE -> {
                     viewModel.onEvent(EditorEvent.SaveActive)
                     true
@@ -406,19 +419,20 @@ fun EditorScreen(
                 }
                 com.invictus.kodex.core.editor.KeyAction.ZOOM_IN -> {
                     val editor = handle.editor ?: return@onPreviewKeyEvent false
-                    val next = editor.textSizePx + 3f
+                    val next = (editor.textSizePx + 3f).coerceAtMost(MAX_PINCH_TEXT_SIZE_PX)
                     editor.setTextSizePx(next)
                     viewModel.setFontSizePx(next)
                     true
                 }
                 com.invictus.kodex.core.editor.KeyAction.ZOOM_OUT -> {
                     val editor = handle.editor ?: return@onPreviewKeyEvent false
-                    val next = (editor.textSizePx - 3f).coerceAtLeast(12f)
+                    val next = (editor.textSizePx - 3f).coerceAtLeast(MIN_PINCH_TEXT_SIZE_PX)
                     editor.setTextSizePx(next)
                     viewModel.setFontSizePx(next)
                     true
                 }
                 com.invictus.kodex.core.editor.KeyAction.ZOOM_RESET -> {
+                    handle.editor?.setTextSize(DEFAULT_TEXT_SIZE_SP)
                     viewModel.setFontSizePx(0f)
                     true
                 }
@@ -659,6 +673,7 @@ fun EditorScreen(
                                         tabSize = tabSize,
                                         indentGuidesEnabled = indentGuidesEnabled,
                                         codeFoldingEnabled = codeFoldingEnabled,
+                                        bracketColorizationEnabled = bracketColorizationEnabled,
                                         onCursorChanged = { line, col ->
                                             cursorLine = line
                                             cursorColumn = col
@@ -966,6 +981,45 @@ fun EditorScreen(
                 })
                 add(PaletteCommand("unfold_all", context.getString(R.string.shortcut_unfold_all), shortcutOf(com.invictus.kodex.core.editor.KeyAction.UNFOLD_ALL), enabled = activeBuffer != null) {
                     handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.expandAll(it) }
+                })
+                add(PaletteCommand("toggle_bracket_colorization", context.getString(R.string.palette_toggle_bracket_colorization)) {
+                    viewModel.setBracketColorizationEnabled(!bracketColorizationEnabled)
+                })
+                add(PaletteCommand("toggle_code_folding", context.getString(R.string.palette_toggle_code_folding)) {
+                    viewModel.setCodeFoldingEnabled(!codeFoldingEnabled)
+                })
+                add(PaletteCommand("toggle_indent_guides", context.getString(R.string.palette_toggle_indent_guides)) {
+                    viewModel.setIndentGuidesEnabled(!indentGuidesEnabled)
+                })
+                add(PaletteCommand("toggle_current_line", context.getString(R.string.palette_toggle_current_line)) {
+                    viewModel.setHighlightCurrentLine(!highlightCurrentLine)
+                })
+                add(PaletteCommand("toggle_autocomplete", context.getString(R.string.palette_toggle_autocomplete)) {
+                    viewModel.setAutocompleteEnabled(!autocompleteEnabled)
+                })
+                add(PaletteCommand("toggle_status_bar", context.getString(R.string.palette_toggle_status_bar)) {
+                    viewModel.setShowStatusBar(!showStatusBar)
+                })
+                add(PaletteCommand("toggle_breadcrumbs", context.getString(R.string.palette_toggle_breadcrumbs)) {
+                    viewModel.setShowBreadcrumbs(!showBreadcrumbs)
+                })
+                add(PaletteCommand("zoom_in", context.getString(R.string.shortcut_zoom_in), shortcutOf(com.invictus.kodex.core.editor.KeyAction.ZOOM_IN), enabled = activeBuffer != null) {
+                    handle.editor?.let { editor ->
+                        val next = (editor.textSizePx + 3f).coerceAtMost(MAX_PINCH_TEXT_SIZE_PX)
+                        editor.setTextSizePx(next)
+                        viewModel.setFontSizePx(next)
+                    }
+                })
+                add(PaletteCommand("zoom_out", context.getString(R.string.shortcut_zoom_out), shortcutOf(com.invictus.kodex.core.editor.KeyAction.ZOOM_OUT), enabled = activeBuffer != null) {
+                    handle.editor?.let { editor ->
+                        val next = (editor.textSizePx - 3f).coerceAtLeast(MIN_PINCH_TEXT_SIZE_PX)
+                        editor.setTextSizePx(next)
+                        viewModel.setFontSizePx(next)
+                    }
+                })
+                add(PaletteCommand("zoom_reset", context.getString(R.string.shortcut_zoom_reset), shortcutOf(com.invictus.kodex.core.editor.KeyAction.ZOOM_RESET), enabled = activeBuffer != null) {
+                    handle.editor?.setTextSize(DEFAULT_TEXT_SIZE_SP)
+                    viewModel.setFontSizePx(0f)
                 })
                 if (onToggleSidebar != null) {
                     add(PaletteCommand("toggle_sidebar", context.getString(R.string.shortcut_toggle_sidebar), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR)) {

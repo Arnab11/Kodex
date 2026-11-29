@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.invictus.kodex.core.editor.BracketColorPalette
 import com.invictus.kodex.core.editor.EditorThemes
 import com.invictus.kodex.core.editor.TabBuffer
 import com.invictus.kodex.core.editor.TextMateSupport
@@ -65,6 +66,7 @@ fun CodeEditorView(
     tabSize: Int = 4,
     indentGuidesEnabled: Boolean = true,
     codeFoldingEnabled: Boolean = true,
+    bracketColorizationEnabled: Boolean = true,
     onCursorChanged: (line: Int, column: Int) -> Unit = { _, _ -> },
     handle: EditorHandle,
     onEdited: () -> Unit,
@@ -86,6 +88,7 @@ fun CodeEditorView(
     val currentOnScroll by rememberUpdatedState(onScroll)
     val currentOnHistory by rememberUpdatedState(onHistoryChanged)
     val currentOnCursor by rememberUpdatedState(onCursorChanged)
+    val currentBracketColorization by rememberUpdatedState(bracketColorizationEnabled)
 
     // Live editor reference so the jump collector (below) can drive the cursor.
     val editorHolder = remember { arrayOfNulls<CodeEditor>(1) }
@@ -140,7 +143,8 @@ fun CodeEditorView(
                 setTextSize(DEFAULT_TEXT_SIZE_SP)
                 setScaleTextSizes(MIN_PINCH_TEXT_SIZE_PX, MAX_PINCH_TEXT_SIZE_PX)
                 if (buffer.textSizePx > 0f) textSizePx = buffer.textSizePx
-                applyLook(this, buffer, textMate, darkTheme, highlightReady, themeId)
+                applyLook(this, buffer, textMate, darkTheme, highlightReady, themeId) { currentBracketColorization }
+                appliedBracketColorization[this] = bracketColorizationEnabled
                 getComponent(EditorAutoCompletion::class.java).isEnabled = autocompleteEnabled
                 getComponent(Magnifier::class.java).isEnabled = magnifierEnabled
                 installSelectionPopup(this) { currentOnExplain }
@@ -205,7 +209,11 @@ fun CodeEditorView(
         },
         update = { editor ->
             if (editor.tag != Look(darkTheme, highlightReady, themeId)) {
-                applyLook(editor, buffer, textMate, darkTheme, highlightReady, themeId)
+                applyLook(editor, buffer, textMate, darkTheme, highlightReady, themeId) { currentBracketColorization }
+            }
+            if (appliedBracketColorization[editor] != bracketColorizationEnabled) {
+                appliedBracketColorization[editor] = bracketColorizationEnabled
+                editor.editorLanguage.analyzeManager.rerun()
             }
             enforceSelectionColor(editor)
             if (editor.isHighlightCurrentLine != highlightCurrentLine) {
@@ -303,6 +311,7 @@ private fun restoreScroll(editor: CodeEditor, x: Int, y: Int) {
 /** What an editor view is currently dressed in; kept in its `tag` to skip redundant work. */
 /** Which learned-word snapshot each live editor last received (avoids reapplying every recompose). */
 private val appliedWordsVersion = java.util.WeakHashMap<CodeEditor, Int>()
+private val appliedBracketColorization = java.util.WeakHashMap<CodeEditor, Boolean>()
 
 private data class Look(val dark: Boolean, val highlighted: Boolean, val themeId: String)
 
@@ -313,12 +322,20 @@ private fun applyLook(
     dark: Boolean,
     highlightReady: Boolean,
     themeId: String,
+    bracketColorizationEnabled: () -> Boolean,
 ) {
-    val highlighted = highlightReady && textMate.applyTo(editor, buffer.file, dark, themeId)
+    val highlighted = highlightReady && textMate.applyTo(
+        editor = editor,
+        file = buffer.file,
+        dark = dark,
+        themeId = themeId,
+        bracketColorizationEnabled = bracketColorizationEnabled,
+    )
     // Plain-text fallback (grammars still loading, or TextMate failed): built-in schemes.
     if (!highlighted) editor.colorScheme = if (dark) SchemeDarcula() else EditorColorScheme()
     editor.tag = Look(dark, highlightReady, themeId)
     val isDark = EditorThemes.resolve(themeId, dark)?.isDark ?: dark
+    BracketColorPalette.applyToScheme(editor.colorScheme, isDark)
     selectionColors[editor] = if (isDark) SELECTION_DARK else SELECTION_LIGHT
     currentLineColors[editor] = if (isDark) CURRENT_LINE_DARK else CURRENT_LINE_LIGHT
     enforceSelectionColor(editor)

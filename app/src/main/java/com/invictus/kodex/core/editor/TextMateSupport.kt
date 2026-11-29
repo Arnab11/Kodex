@@ -74,6 +74,7 @@ class TextMateSupport(private val context: Context) {
         file: File,
         dark: Boolean,
         themeId: String = EditorThemes.DEFAULT_ID,
+        bracketColorizationEnabled: () -> Boolean = { true },
     ): Boolean {
         if (!_ready.value) return false
         return try {
@@ -88,14 +89,15 @@ class TextMateSupport(private val context: Context) {
                 )
             }
             val scope = LanguageRegistry.scopeFor(file)
-            if (scope != null) {
-                val language = TextMateLanguage.create(scope, true)
-                language.setCompleterKeywords(completionWords(scope))
-                editor.setEditorLanguage(language)
+            val baseLanguage = if (scope != null) {
+                TextMateLanguage.create(scope, true).also {
+                    it.setCompleterKeywords(completionWords(scope))
+                }
             } else {
                 // No grammar for this file: still get word-based completion instead of none.
-                editor.setEditorLanguage(PlainTextLanguage(userWords.words()))
+                PlainTextLanguage(userWords.words())
             }
+            editor.setEditorLanguage(ColorizedBracketLanguage(baseLanguage, bracketColorizationEnabled))
             true
         } catch (_: Exception) {
             // A bad grammar must never take the editor down with it.
@@ -109,7 +111,8 @@ class TextMateSupport(private val context: Context) {
     /** Swaps in the latest learned words without recreating the language (keeps highlighting state). */
     fun refreshCompletionWords(editor: CodeEditor, file: File) {
         runCatching {
-            when (val language = editor.editorLanguage) {
+            val raw = editor.editorLanguage
+            when (val language = (raw as? ColorizedBracketLanguage)?.delegate ?: raw) {
                 is TextMateLanguage -> LanguageRegistry.scopeFor(file)?.let {
                     language.setCompleterKeywords(completionWords(it))
                 }

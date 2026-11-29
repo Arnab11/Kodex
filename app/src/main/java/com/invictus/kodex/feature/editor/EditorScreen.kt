@@ -110,6 +110,7 @@ fun EditorScreen(
     onOpenFolder: (() -> Unit)? = null,
     onToggleSidebar: (() -> Unit)? = null,
     onOpenCodeSearch: (() -> Unit)? = null,
+    commandPaletteSignal: Int = 0,
 ) {
     val isTablet = com.invictus.kodex.ui.adaptive.isTabletLayout()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -146,6 +147,9 @@ fun EditorScreen(
     val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
+    LaunchedEffect(commandPaletteSignal) {
+        if (commandPaletteSignal > 0) showCommandPalette = true
+    }
     var showGoToLine by remember { mutableStateOf(false) }
     var showQuickOpen by remember { mutableStateOf(false) }
     var cursorLine by remember { mutableIntStateOf(1) }
@@ -1041,7 +1045,10 @@ fun EditorScreen(
         }
         CommandPaletteDialog(
             commands = commands,
-            onDismiss = { showCommandPalette = false },
+            onDismiss = {
+                showCommandPalette = false
+                handle.editor?.requestFocus()
+            },
         )
     }
 

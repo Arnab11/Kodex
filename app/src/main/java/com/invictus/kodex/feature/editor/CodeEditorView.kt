@@ -11,6 +11,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.invictus.kodex.core.editor.EditorThemes
 import com.invictus.kodex.core.editor.TabBuffer
 import com.invictus.kodex.core.editor.TextMateSupport
+import com.invictus.kodex.core.editor.folding.EditorFoldingAdapter
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
@@ -63,6 +64,7 @@ fun CodeEditorView(
     wordWrapEnabled: Boolean = false,
     tabSize: Int = 4,
     indentGuidesEnabled: Boolean = true,
+    codeFoldingEnabled: Boolean = true,
     onCursorChanged: (line: Int, column: Int) -> Unit = { _, _ -> },
     handle: EditorHandle,
     onEdited: () -> Unit,
@@ -87,6 +89,7 @@ fun CodeEditorView(
 
     // Live editor reference so the jump collector (below) can drive the cursor.
     val editorHolder = remember { arrayOfNulls<CodeEditor>(1) }
+    val latestDiagnostics = remember { arrayOfNulls<io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer>(1) }
     val diagTick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     LaunchedEffect(path, diagTick.intValue) {
@@ -98,7 +101,10 @@ fun CodeEditorView(
             com.invictus.kodex.core.editor.EditorDiagnostics.analyze(path, snapshot)
         }
         editorHolder[0]?.let { live ->
-            if (live === editor) live.diagnostics = container
+            if (live === editor) {
+                latestDiagnostics[0] = container
+                live.invalidateDiagnostics()
+            }
         }
     }
 
@@ -150,6 +156,10 @@ fun CodeEditorView(
 
                 // Same Content object as last time, so undo/redo history comes along.
                 setText(buffer.content)
+                registerDiagnosticProvider { out ->
+                    latestDiagnostics[0]?.let { out.addDiagnostics(it.regions) }
+                }
+                EditorFoldingAdapter.attach(this, codeFoldingEnabled, buffer.foldedRegions)
 
                 subscribeEvent(ContentChangeEvent::class.java) { event, _ ->
                     // Loading text into the view is not an edit.
@@ -219,6 +229,7 @@ fun CodeEditorView(
                 editor.isHighlightCurrentBlock = indentGuidesEnabled
                 editor.isHighlightBracketPair = indentGuidesEnabled
             }
+            EditorFoldingAdapter.setEnabled(editor, codeFoldingEnabled)
             val wordsVersion = textMate.userWords.version
             if (appliedWordsVersion[editor] != wordsVersion) {
                 appliedWordsVersion[editor] = wordsVersion
@@ -226,6 +237,7 @@ fun CodeEditorView(
             }
         },
         onRelease = { editor ->
+            buffer.foldedRegions = EditorFoldingAdapter.captureCollapsed(editor)
             val cursor = editor.cursor
             val (scrollX, scrollY) = captureScroll(editor)
             currentOnViewState(cursor.leftLine, cursor.leftColumn, editor.textSizePx, scrollX, scrollY)

@@ -145,6 +145,8 @@
     <string name="settings_tab_size">Tab size</string>
     <string name="settings_indent_guides">Indent guides</string>
     <string name="settings_indent_guides_desc">Show vertical block lines and bracket matching</string>
+    <string name="settings_code_folding">Code folding</string>
+    <string name="settings_code_folding_desc">Collapse and expand brace and import blocks in the gutter</string>
     <string name="settings_show_status_bar">Status bar</string>
     <string name="settings_show_status_bar_desc">Show cursor position, encoding, and wrap info below the editor</string>
     <string name="settings_show_breadcrumbs">Breadcrumbs</string>
@@ -263,6 +265,13 @@
     <string name="qa_move_line_up">Move line up</string>
     <string name="qa_move_line_down">Move line down</string>
     <string name="qa_toggle_comment">Toggle comment</string>
+    <string name="qa_toggle_fold">Toggle fold</string>
+    <string name="qa_fold_all">Fold all</string>
+    <string name="qa_unfold_all">Unfold all</string>
+    <string name="shortcut_fold">Fold region</string>
+    <string name="shortcut_unfold">Unfold region</string>
+    <string name="shortcut_fold_all">Fold all</string>
+    <string name="shortcut_unfold_all">Unfold all</string>
 
     <!-- strings_m4_part6.xml -->
     <string name="editor_external_modified">"%1$s" changed on disk</string>

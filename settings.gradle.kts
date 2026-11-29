@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "kodex"
 include(":app")
+include(":sora-editor")

@@ -165,6 +165,10 @@ enum class KeyAction(
     ZOOM_RESET("zoom_reset", R.string.shortcut_zoom_reset, KeyCombo(AndroidKeyEvent.KEYCODE_0, ctrl = true)),
     UNDO("undo", R.string.shortcut_undo, KeyCombo(AndroidKeyEvent.KEYCODE_Z, ctrl = true)),
     REDO("redo", R.string.shortcut_redo, KeyCombo(AndroidKeyEvent.KEYCODE_Z, ctrl = true, shift = true)),
+    FOLD("fold", R.string.shortcut_fold, KeyCombo(AndroidKeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true, shift = true)),
+    UNFOLD("unfold", R.string.shortcut_unfold, KeyCombo(AndroidKeyEvent.KEYCODE_RIGHT_BRACKET, ctrl = true, shift = true)),
+    FOLD_ALL("fold_all", R.string.shortcut_fold_all, KeyCombo(AndroidKeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true, shift = true, alt = true)),
+    UNFOLD_ALL("unfold_all", R.string.shortcut_unfold_all, KeyCombo(AndroidKeyEvent.KEYCODE_RIGHT_BRACKET, ctrl = true, shift = true, alt = true)),
     OPEN_SETTINGS("open_settings", R.string.shortcut_open_settings, KeyCombo(AndroidKeyEvent.KEYCODE_COMMA, ctrl = true)),
 }
 

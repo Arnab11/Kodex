@@ -112,8 +112,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.sora.editor)
-    implementation(libs.sora.textmate)
+    // Local Sora Editor module carrying PR #903 code folding; swap back to libs.sora.editor once upstream merges it.
+    implementation(project(":sora-editor"))
+    implementation(libs.sora.textmate) {
+        exclude(group = "io.github.rosemoe", module = "editor")
+    }
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

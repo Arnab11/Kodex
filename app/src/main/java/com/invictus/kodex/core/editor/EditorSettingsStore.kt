@@ -55,6 +55,7 @@ class EditorSettingsStore(private val context: Context) {
         val WORD_WRAP = booleanPreferencesKey("editor_word_wrap")
         val TAB_SIZE = intPreferencesKey("editor_tab_size")
         val INDENT_GUIDES = booleanPreferencesKey("editor_indent_guides")
+        val CODE_FOLDING = booleanPreferencesKey("editor_code_folding")
         val TRIM_TRAILING_WS = booleanPreferencesKey("editor_trim_trailing_ws")
         val INSERT_FINAL_NEWLINE = booleanPreferencesKey("editor_insert_final_newline")
         val SHOW_STATUS_BAR = booleanPreferencesKey("editor_show_status_bar")
@@ -333,6 +334,13 @@ class EditorSettingsStore(private val context: Context) {
 
     suspend fun setIndentGuidesEnabled(enabled: Boolean) {
         context.editorSettingsDataStore.edit { it[Keys.INDENT_GUIDES] = enabled }
+    }
+
+    val codeFoldingEnabled: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.CODE_FOLDING] ?: true }
+
+    suspend fun setCodeFoldingEnabled(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.CODE_FOLDING] = enabled }
     }
 
     val trimTrailingWhitespace: Flow<Boolean> = context.editorSettingsDataStore.data

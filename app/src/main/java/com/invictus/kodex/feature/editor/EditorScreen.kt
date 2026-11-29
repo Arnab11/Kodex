@@ -140,6 +140,7 @@ fun EditorScreen(
     val wordWrapEnabled by viewModel.wordWrapEnabled.collectAsStateWithLifecycle()
     val tabSize by viewModel.tabSize.collectAsStateWithLifecycle()
     val indentGuidesEnabled by viewModel.indentGuidesEnabled.collectAsStateWithLifecycle()
+    val codeFoldingEnabled by viewModel.codeFoldingEnabled.collectAsStateWithLifecycle()
     val showStatusBar by viewModel.showStatusBar.collectAsStateWithLifecycle()
     val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
@@ -431,6 +432,26 @@ fun EditorScreen(
                     if (editor.canRedo()) editor.redo()
                     true
                 }
+                com.invictus.kodex.core.editor.KeyAction.FOLD -> {
+                    val editor = handle.editor ?: return@onPreviewKeyEvent false
+                    com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.foldAtLine(editor, editor.cursor.leftLine)
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.UNFOLD -> {
+                    val editor = handle.editor ?: return@onPreviewKeyEvent false
+                    com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.unfoldAtLine(editor, editor.cursor.leftLine)
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.FOLD_ALL -> {
+                    val editor = handle.editor ?: return@onPreviewKeyEvent false
+                    com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.foldAll(editor)
+                    true
+                }
+                com.invictus.kodex.core.editor.KeyAction.UNFOLD_ALL -> {
+                    val editor = handle.editor ?: return@onPreviewKeyEvent false
+                    com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.expandAll(editor)
+                    true
+                }
                 com.invictus.kodex.core.editor.KeyAction.OPEN_SETTINGS -> {
                     onOpenSettings()
                     true
@@ -637,6 +658,7 @@ fun EditorScreen(
                                         wordWrapEnabled = wordWrapEnabled,
                                         tabSize = tabSize,
                                         indentGuidesEnabled = indentGuidesEnabled,
+                                        codeFoldingEnabled = codeFoldingEnabled,
                                         onCursorChanged = { line, col ->
                                             cursorLine = line
                                             cursorColumn = col
@@ -929,6 +951,21 @@ fun EditorScreen(
                 })
                 add(PaletteCommand("delete_line", context.getString(R.string.shortcut_delete_line), shortcutOf(com.invictus.kodex.core.editor.KeyAction.DELETE_LINE), enabled = activeBuffer != null) {
                     handle.editor?.let { com.invictus.kodex.core.editor.DeleteLineAction.perform(it, activePath, context) }
+                })
+                add(PaletteCommand("fold", context.getString(R.string.shortcut_fold), shortcutOf(com.invictus.kodex.core.editor.KeyAction.FOLD), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.foldAtLine(it, it.cursor.leftLine) }
+                })
+                add(PaletteCommand("unfold", context.getString(R.string.shortcut_unfold), shortcutOf(com.invictus.kodex.core.editor.KeyAction.UNFOLD), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.unfoldAtLine(it, it.cursor.leftLine) }
+                })
+                add(PaletteCommand("toggle_fold", context.getString(R.string.qa_toggle_fold), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.toggleAtLine(it, it.cursor.leftLine) }
+                })
+                add(PaletteCommand("fold_all", context.getString(R.string.shortcut_fold_all), shortcutOf(com.invictus.kodex.core.editor.KeyAction.FOLD_ALL), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.foldAll(it) }
+                })
+                add(PaletteCommand("unfold_all", context.getString(R.string.shortcut_unfold_all), shortcutOf(com.invictus.kodex.core.editor.KeyAction.UNFOLD_ALL), enabled = activeBuffer != null) {
+                    handle.editor?.let { com.invictus.kodex.core.editor.folding.EditorFoldingAdapter.expandAll(it) }
                 })
                 if (onToggleSidebar != null) {
                     add(PaletteCommand("toggle_sidebar", context.getString(R.string.shortcut_toggle_sidebar), shortcutOf(com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR)) {

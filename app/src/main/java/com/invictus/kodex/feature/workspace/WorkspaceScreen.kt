@@ -11,6 +11,7 @@ import com.invictus.kodex.core.external.TermuxLauncher
 import com.invictus.kodex.core.external.TermuxSetupPrefs
 import com.invictus.kodex.ui.components.expressiveClickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -479,102 +483,109 @@ fun WorkspaceScreen(
             }
         }
 
-        val sidebarShortcutModifier = Modifier.onPreviewKeyEvent { event ->
-            val keybindings = editorViewModel.keybindings.value
-            val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
-            val isToggle = matched == com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR ||
-                (matched == null && com.invictus.kodex.core.editor.KeyCombo(
-                    android.view.KeyEvent.KEYCODE_B,
-                    ctrl = true,
-                    shift = true,
-                ).matches(event))
-            if (isToggle) {
-                sidebarCollapsed = !sidebarCollapsed
-                true
-            } else {
-                false
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val screenWidth = configuration.screenWidthDp.toFloat()
+        val maxSidebarWidth = (screenWidth * 0.65f).coerceAtLeast(260f)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val rootFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+        var hasDescendantFocus by remember { mutableStateOf(false) }
+        var commandPaletteSignal by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+
+        LaunchedEffect(sidebarCollapsed) {
+            if (!hasDescendantFocus) {
+                runCatching { rootFocusRequester.requestFocus() }
             }
         }
 
-        if (sidebarCollapsed) {
-            Box(Modifier.fillMaxSize().then(sidebarShortcutModifier)) {
-                if (editorState.tabs.isNotEmpty()) {
-                    EditorScreen(
-                        viewModel = editorViewModel,
-                        onBack = {
-                            editorState.activePath?.let { editorViewModel.onEvent(EditorEvent.CloseTab(it)) }
-                        },
-                        onOpenSettings = onOpenSettings,
-                        navigationIcon = if (!sidebarOnRight) showSidebarButton else null,
-                        trailingAction = if (sidebarOnRight) showSidebarButton else null,
-                        onOpenTermuxSetup = onOpenTermuxSetup,
-                        onOpenFolder = { showProjectSheet = true },
-                        onToggleSidebar = { sidebarCollapsed = !sidebarCollapsed },
-                        onOpenCodeSearch = { onOpenCodeSearch(state.root) },
-                    )
+        val sidebarShortcutModifier = Modifier
+            .focusRequester(rootFocusRequester)
+            .onFocusChanged { hasDescendantFocus = it.hasFocus }
+            .focusable()
+            .onKeyEvent { event ->
+                if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                    if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && state.renaming != null) {
+                        viewModel.onEvent(FileTreeEvent.CancelRename)
+                    }
+                    true
                 } else {
-                    emptyPaneWithOptionalTerminal(showSidebarButton)
+                    false
                 }
             }
-        } else {
-            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-            val screenWidth = configuration.screenWidthDp.toFloat()
-            val maxSidebarWidth = (screenWidth * 0.65f).coerceAtLeast(260f)
-            val density = androidx.compose.ui.platform.LocalDensity.current
+            .onPreviewKeyEvent { event ->
+                val keybindings = editorViewModel.keybindings.value
+                val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
+                val isToggle = matched == com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR ||
+                    (matched == null && com.invictus.kodex.core.editor.KeyCombo(
+                        android.view.KeyEvent.KEYCODE_B,
+                        ctrl = true,
+                        shift = true,
+                    ).matches(event))
+                when {
+                    isToggle -> {
+                        sidebarCollapsed = !sidebarCollapsed
+                        true
+                    }
+                    matched == com.invictus.kodex.core.editor.KeyAction.COMMAND_PALETTE &&
+                        editorState.tabs.isNotEmpty() -> {
+                        commandPaletteSignal++
+                        true
+                    }
+                    else -> false
+                }
+            }
 
-            val sidebarPane = @Composable {
-                fileTreeContent(
-                    { sidebarCollapsed = true },
-                    { sidebarOnRight = !sidebarOnRight },
-                    sidebarOnRight,
+        val sidebarPane = @Composable {
+            fileTreeContent(
+                { sidebarCollapsed = true },
+                { sidebarOnRight = !sidebarOnRight },
+                sidebarOnRight,
+            )
+        }
+        val editorPane = @Composable {
+            if (editorState.tabs.isNotEmpty()) {
+                EditorScreen(
+                    viewModel = editorViewModel,
+                    onBack = {
+                        editorState.activePath?.let { editorViewModel.onEvent(EditorEvent.CloseTab(it)) }
+                    },
+                    onOpenSettings = onOpenSettings,
+                    navigationIcon = if (sidebarCollapsed && !sidebarOnRight) showSidebarButton else null,
+                    trailingAction = if (sidebarCollapsed && sidebarOnRight) showSidebarButton else null,
+                    onOpenTermuxSetup = onOpenTermuxSetup,
+                    onOpenFolder = { showProjectSheet = true },
+                    onToggleSidebar = { sidebarCollapsed = !sidebarCollapsed },
+                    onOpenCodeSearch = { onOpenCodeSearch(state.root) },
+                    commandPaletteSignal = commandPaletteSignal,
+                )
+            } else {
+                emptyPaneWithOptionalTerminal(if (sidebarCollapsed) showSidebarButton else null)
+            }
+        }
+
+        Row(Modifier.fillMaxSize().then(sidebarShortcutModifier)) {
+            if (!sidebarCollapsed && !sidebarOnRight) {
+                Box(Modifier.width(sidebarWidthDp.dp).fillMaxHeight()) {
+                    sidebarPane()
+                }
+                com.invictus.kodex.ui.components.VerticalSplitHandle(
+                    onDragDeltaPx = { deltaPx ->
+                        val deltaDp = with(density) { deltaPx.toDp() }
+                        sidebarWidthDp = (sidebarWidthDp + deltaDp.value).coerceIn(200f, maxSidebarWidth)
+                    }
                 )
             }
-            val editorPane = @Composable {
-                if (editorState.tabs.isNotEmpty()) {
-                    EditorScreen(
-                        viewModel = editorViewModel,
-                        onBack = {
-                            editorState.activePath?.let { editorViewModel.onEvent(EditorEvent.CloseTab(it)) }
-                        },
-                        onOpenSettings = onOpenSettings,
-                        navigationIcon = null,
-                        onOpenTermuxSetup = onOpenTermuxSetup,
-                        onOpenFolder = { showProjectSheet = true },
-                        onToggleSidebar = { sidebarCollapsed = !sidebarCollapsed },
-                        onOpenCodeSearch = { onOpenCodeSearch(state.root) },
-                    )
-                } else {
-                    emptyPaneWithOptionalTerminal(null)
-                }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                editorPane()
             }
-
-            Row(Modifier.fillMaxSize().then(sidebarShortcutModifier)) {
-                if (!sidebarOnRight) {
-                    Box(Modifier.width(sidebarWidthDp.dp).fillMaxHeight()) {
-                        sidebarPane()
+            if (!sidebarCollapsed && sidebarOnRight) {
+                com.invictus.kodex.ui.components.VerticalSplitHandle(
+                    onDragDeltaPx = { deltaPx ->
+                        val deltaDp = with(density) { deltaPx.toDp() }
+                        sidebarWidthDp = (sidebarWidthDp - deltaDp.value).coerceIn(200f, maxSidebarWidth)
                     }
-                    com.invictus.kodex.ui.components.VerticalSplitHandle(
-                        onDragDeltaPx = { deltaPx ->
-                            val deltaDp = with(density) { deltaPx.toDp() }
-                            sidebarWidthDp = (sidebarWidthDp + deltaDp.value).coerceIn(200f, maxSidebarWidth)
-                        }
-                    )
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        editorPane()
-                    }
-                } else {
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        editorPane()
-                    }
-                    com.invictus.kodex.ui.components.VerticalSplitHandle(
-                        onDragDeltaPx = { deltaPx ->
-                            val deltaDp = with(density) { deltaPx.toDp() }
-                            sidebarWidthDp = (sidebarWidthDp - deltaDp.value).coerceIn(200f, maxSidebarWidth)
-                        }
-                    )
-                    Box(Modifier.width(sidebarWidthDp.dp).fillMaxHeight()) {
-                        sidebarPane()
-                    }
+                )
+                Box(Modifier.width(sidebarWidthDp.dp).fillMaxHeight()) {
+                    sidebarPane()
                 }
             }
         }

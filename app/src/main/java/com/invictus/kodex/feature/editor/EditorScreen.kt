@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -110,6 +111,7 @@ fun EditorScreen(
     onOpenFolder: (() -> Unit)? = null,
     onToggleSidebar: (() -> Unit)? = null,
     onOpenCodeSearch: (() -> Unit)? = null,
+    commandPaletteSignal: Int = 0,
 ) {
     val isTablet = com.invictus.kodex.ui.adaptive.isTabletLayout()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -146,6 +148,9 @@ fun EditorScreen(
     val showBreadcrumbs by viewModel.showBreadcrumbs.collectAsStateWithLifecycle()
     var showSymbolCustomize by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
+    LaunchedEffect(commandPaletteSignal) {
+        if (commandPaletteSignal > 0) showCommandPalette = true
+    }
     var showGoToLine by remember { mutableStateOf(false) }
     var showQuickOpen by remember { mutableStateOf(false) }
     var cursorLine by remember { mutableIntStateOf(1) }
@@ -262,7 +267,27 @@ fun EditorScreen(
     }
 
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { event ->
+        modifier = modifier
+            .onKeyEvent { event ->
+                if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                    if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                        when {
+                            showQuickOpen -> showQuickOpen = false
+                            showFind -> showFind = false
+                            handle.editor?.cursor?.isSelected == true -> {
+                                handle.editor?.let { editor ->
+                                    val c = editor.cursor
+                                    editor.setSelection(c.rightLine, c.rightColumn, false)
+                                }
+                            }
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            .onPreviewKeyEvent { event ->
             val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
             val action = matched ?: when {
                 com.invictus.kodex.core.editor.KeyCombo(
@@ -1041,7 +1066,10 @@ fun EditorScreen(
         }
         CommandPaletteDialog(
             commands = commands,
-            onDismiss = { showCommandPalette = false },
+            onDismiss = {
+                showCommandPalette = false
+                handle.editor?.requestFocus()
+            },
         )
     }
 

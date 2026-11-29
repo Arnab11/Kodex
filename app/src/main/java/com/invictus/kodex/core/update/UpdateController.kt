@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import com.invictus.kodex.BuildConfig
 import com.invictus.kodex.github.install.ApkInstaller
 import com.invictus.kodex.github.install.InstallEvents
 import com.invictus.kodex.github.install.InstallResult
@@ -63,8 +64,9 @@ object UpdateController {
     fun init(context: Context) {
         app = context.applicationContext
         _autoCheck.value = prefs.getBoolean(KEY_AUTO, false)
+        val defaultChannel = if (BuildConfig.PREVIEW_RUN > 0) UpdateChannel.PREVIEW else UpdateChannel.STABLE
         _channel.value = runCatching { UpdateChannel.valueOf(prefs.getString(KEY_CHANNEL, null).orEmpty()) }
-            .getOrDefault(UpdateChannel.STABLE)
+            .getOrDefault(defaultChannel)
         // A failed install (or the person backing out of the system dialog) puts the update back to "ready".
         scope.launch {
             InstallEvents.results.collect { r ->

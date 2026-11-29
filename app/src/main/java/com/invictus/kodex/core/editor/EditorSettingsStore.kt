@@ -52,6 +52,13 @@ class EditorSettingsStore(private val context: Context) {
         val KEYBINDINGS = stringPreferencesKey("editor_keybindings")
         val LINE_SPACING_MULT = floatPreferencesKey("editor_line_spacing_mult")
         val HIGHLIGHT_CURRENT_LINE = booleanPreferencesKey("editor_highlight_current_line")
+        val WORD_WRAP = booleanPreferencesKey("editor_word_wrap")
+        val TAB_SIZE = intPreferencesKey("editor_tab_size")
+        val INDENT_GUIDES = booleanPreferencesKey("editor_indent_guides")
+        val TRIM_TRAILING_WS = booleanPreferencesKey("editor_trim_trailing_ws")
+        val INSERT_FINAL_NEWLINE = booleanPreferencesKey("editor_insert_final_newline")
+        val SHOW_STATUS_BAR = booleanPreferencesKey("editor_show_status_bar")
+        val SHOW_BREADCRUMBS = booleanPreferencesKey("editor_show_breadcrumbs")
     }
 
     /** Settings backup: every stored entry whose key passes [accept], as typed JSON. */
@@ -305,6 +312,55 @@ class EditorSettingsStore(private val context: Context) {
 
     suspend fun setHighlightCurrentLine(enabled: Boolean) {
         context.editorSettingsDataStore.edit { it[Keys.HIGHLIGHT_CURRENT_LINE] = enabled }
+    }
+
+    val wordWrapEnabled: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.WORD_WRAP] ?: false }
+
+    suspend fun setWordWrapEnabled(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.WORD_WRAP] = enabled }
+    }
+
+    val tabSize: Flow<Int> = context.editorSettingsDataStore.data
+        .map { (it[Keys.TAB_SIZE] ?: 4).coerceIn(2, 8) }
+
+    suspend fun setTabSize(size: Int) {
+        context.editorSettingsDataStore.edit { it[Keys.TAB_SIZE] = size.coerceIn(2, 8) }
+    }
+
+    val indentGuidesEnabled: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.INDENT_GUIDES] ?: true }
+
+    suspend fun setIndentGuidesEnabled(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.INDENT_GUIDES] = enabled }
+    }
+
+    val trimTrailingWhitespace: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.TRIM_TRAILING_WS] ?: false }
+
+    suspend fun setTrimTrailingWhitespace(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.TRIM_TRAILING_WS] = enabled }
+    }
+
+    val insertFinalNewline: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.INSERT_FINAL_NEWLINE] ?: false }
+
+    suspend fun setInsertFinalNewline(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.INSERT_FINAL_NEWLINE] = enabled }
+    }
+
+    val showStatusBar: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.SHOW_STATUS_BAR] ?: true }
+
+    suspend fun setShowStatusBar(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.SHOW_STATUS_BAR] = enabled }
+    }
+
+    val showBreadcrumbs: Flow<Boolean> = context.editorSettingsDataStore.data
+        .map { it[Keys.SHOW_BREADCRUMBS] ?: true }
+
+    suspend fun setShowBreadcrumbs(enabled: Boolean) {
+        context.editorSettingsDataStore.edit { it[Keys.SHOW_BREADCRUMBS] = enabled }
     }
 
     private fun encodeShortcuts(list: List<ShortcutPref>): String =

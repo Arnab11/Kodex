@@ -3,12 +3,20 @@ package com.invictus.kodex.feature.editor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -109,79 +117,118 @@ fun FindReplacePanel(
                 ),
             ),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 4.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.find_hint)) },
-                    isError = matchCount == null,
-                    trailingIcon = {
-                        Text(
-                            text = when {
-                                state.query.isEmpty() -> ""
-                                matchCount == null -> stringResource(R.string.find_invalid_regex)
-                                else -> matchCount.toString()
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                    },
-                )
-                IconButton(onClick = onFindPrevious, enabled = hasMatches) {
-                    Icon(XIcons.KeyboardArrowUp, contentDescription = stringResource(R.string.find_previous))
-                }
-                IconButton(onClick = onFindNext, enabled = hasMatches) {
-                    Icon(XIcons.KeyboardArrowDown, contentDescription = stringResource(R.string.find_next))
-                }
-                IconButton(onClick = onClose) {
-                    Icon(XIcons.Close, contentDescription = stringResource(R.string.find_close))
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 4.dp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(
-                    selected = state.caseSensitive,
-                    onClick = { state.caseSensitive = !state.caseSensitive },
-                    label = { Text(stringResource(R.string.find_case_sensitive)) },
-                    modifier = Modifier.widthIn(min = 0.dp),
-                )
-                FilterChip(
-                    selected = state.useRegex,
-                    onClick = { state.useRegex = !state.useRegex },
-                    label = { Text(stringResource(R.string.find_use_regex)) },
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                FilterChip(
-                    selected = state.replaceExpanded,
-                    onClick = { state.replaceExpanded = !state.replaceExpanded },
-                    label = { Text(stringResource(R.string.find_replace)) },
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            }
-            if (state.replaceExpanded) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     OutlinedTextField(
-                        value = state.replacement,
-                        onValueChange = { state.replacement = it },
+                        value = state.query,
+                        onValueChange = onQueryChange,
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text(stringResource(R.string.find_replace_hint)) },
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        shape = RoundedCornerShape(12.dp),
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.find_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                XIcons.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        isError = matchCount == null,
+                        trailingIcon = {
+                            if (state.query.isNotEmpty()) {
+                                Text(
+                                    text = when {
+                                        matchCount == null -> stringResource(R.string.find_invalid_regex)
+                                        else -> matchCount.toString()
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (matchCount == null) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                )
+                            }
+                        },
                     )
-                    TextButton(onClick = onReplace, enabled = hasMatches) {
-                        Text(stringResource(R.string.find_replace_one))
+                    IconButton(onClick = onFindPrevious, enabled = hasMatches, modifier = Modifier.size(38.dp)) {
+                        Icon(XIcons.KeyboardArrowUp, contentDescription = stringResource(R.string.find_previous))
                     }
-                    TextButton(onClick = onReplaceAll, enabled = hasMatches) {
-                        Text(stringResource(R.string.find_replace_all))
+                    IconButton(onClick = onFindNext, enabled = hasMatches, modifier = Modifier.size(38.dp)) {
+                        Icon(XIcons.KeyboardArrowDown, contentDescription = stringResource(R.string.find_next))
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+                        Icon(XIcons.Close, contentDescription = stringResource(R.string.find_close))
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = state.caseSensitive,
+                        onClick = { state.caseSensitive = !state.caseSensitive },
+                        label = { Text(stringResource(R.string.find_case_sensitive), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.height(32.dp).widthIn(min = 0.dp),
+                    )
+                    FilterChip(
+                        selected = state.useRegex,
+                        onClick = { state.useRegex = !state.useRegex },
+                        label = { Text(stringResource(R.string.find_use_regex), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.height(32.dp),
+                    )
+                    FilterChip(
+                        selected = state.replaceExpanded,
+                        onClick = { state.replaceExpanded = !state.replaceExpanded },
+                        label = { Text(stringResource(R.string.find_replace), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.height(32.dp),
+                    )
+                }
+                if (state.replaceExpanded) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = state.replacement,
+                            onValueChange = { state.replacement = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            shape = RoundedCornerShape(12.dp),
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.find_replace_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                        )
+                        FilledTonalButton(
+                            onClick = onReplace,
+                            enabled = hasMatches,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(stringResource(R.string.find_replace_one))
+                        }
+                        TextButton(onClick = onReplaceAll, enabled = hasMatches) {
+                            Text(stringResource(R.string.find_replace_all))
+                        }
                     }
                 }
             }

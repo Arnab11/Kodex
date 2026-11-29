@@ -134,6 +134,9 @@ enum class KeyAction(
 ) {
     SAVE("save", R.string.shortcut_save, KeyCombo(AndroidKeyEvent.KEYCODE_S, ctrl = true)),
     SAVE_ALL("save_all", R.string.shortcut_save_all, KeyCombo(AndroidKeyEvent.KEYCODE_S, ctrl = true, shift = true)),
+    COMMAND_PALETTE("command_palette", R.string.shortcut_command_palette, KeyCombo(AndroidKeyEvent.KEYCODE_P, ctrl = true, shift = true)),
+    QUICK_OPEN("quick_open", R.string.shortcut_quick_open, KeyCombo(AndroidKeyEvent.KEYCODE_P, ctrl = true)),
+    GO_TO_LINE("go_to_line", R.string.shortcut_go_to_line, KeyCombo(AndroidKeyEvent.KEYCODE_G, ctrl = true)),
     OPEN_FILE("open_file", R.string.shortcut_open_file, KeyCombo(AndroidKeyEvent.KEYCODE_O, ctrl = true)),
     OPEN_FOLDER("open_folder", R.string.shortcut_open_folder, KeyCombo(AndroidKeyEvent.KEYCODE_O, ctrl = true, shift = true)),
     FIND("find", R.string.shortcut_find, KeyCombo(AndroidKeyEvent.KEYCODE_F, ctrl = true)),
@@ -145,6 +148,7 @@ enum class KeyAction(
     TOGGLE_SIDEBAR("toggle_sidebar", R.string.shortcut_toggle_sidebar, KeyCombo(AndroidKeyEvent.KEYCODE_B, ctrl = true)),
     TOGGLE_TERMINAL("toggle_terminal", R.string.shortcut_toggle_terminal, KeyCombo(AndroidKeyEvent.KEYCODE_GRAVE, ctrl = true)),
     TOGGLE_PREVIEW("toggle_preview", R.string.shortcut_toggle_preview, KeyCombo(AndroidKeyEvent.KEYCODE_V, ctrl = true, shift = true)),
+    TOGGLE_WORD_WRAP("toggle_word_wrap", R.string.shortcut_toggle_word_wrap, KeyCombo(AndroidKeyEvent.KEYCODE_Z, alt = true)),
     MOVE_LINE_UP("move_line_up", R.string.shortcut_move_line_up, KeyCombo(AndroidKeyEvent.KEYCODE_DPAD_UP, alt = true)),
     MOVE_LINE_DOWN("move_line_down", R.string.shortcut_move_line_down, KeyCombo(AndroidKeyEvent.KEYCODE_DPAD_DOWN, alt = true)),
     COPY_LINE_UP("copy_line_up", R.string.shortcut_copy_line_up, KeyCombo(AndroidKeyEvent.KEYCODE_DPAD_UP, shift = true, alt = true)),

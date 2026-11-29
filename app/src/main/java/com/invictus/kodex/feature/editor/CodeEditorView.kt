@@ -60,6 +60,10 @@ fun CodeEditorView(
     magnifierEnabled: Boolean = true,
     lineSpacingMultiplier: Float = 1.0f,
     highlightCurrentLine: Boolean = true,
+    wordWrapEnabled: Boolean = false,
+    tabSize: Int = 4,
+    indentGuidesEnabled: Boolean = true,
+    onCursorChanged: (line: Int, column: Int) -> Unit = { _, _ -> },
     handle: EditorHandle,
     onEdited: () -> Unit,
     onViewState: (line: Int, column: Int, textSizePx: Float, scrollX: Int, scrollY: Int) -> Unit,
@@ -79,9 +83,24 @@ fun CodeEditorView(
     val currentOnViewState by rememberUpdatedState(onViewState)
     val currentOnScroll by rememberUpdatedState(onScroll)
     val currentOnHistory by rememberUpdatedState(onHistoryChanged)
+    val currentOnCursor by rememberUpdatedState(onCursorChanged)
 
     // Live editor reference so the jump collector (below) can drive the cursor.
     val editorHolder = remember { arrayOfNulls<CodeEditor>(1) }
+    val diagTick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+
+    LaunchedEffect(path, diagTick.intValue) {
+        if (path.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val editor = editorHolder[0] ?: return@LaunchedEffect
+        val snapshot = editor.text.toString()
+        val container = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.invictus.kodex.core.editor.EditorDiagnostics.analyze(path, snapshot)
+        }
+        editorHolder[0]?.let { live ->
+            if (live === editor) live.diagnostics = container
+        }
+    }
 
     LaunchedEffect(path) {
         val flow = currentOnJump ?: return@LaunchedEffect
@@ -106,6 +125,11 @@ fun CodeEditorView(
                 setDividerMargin(7f * density, 8f * density)
                 setLineSpacing(0f, lineSpacingMultiplier)
                 isHighlightCurrentLine = highlightCurrentLine
+                isWordwrap = wordWrapEnabled
+                tabWidth = tabSize
+                isBlockLineEnabled = indentGuidesEnabled
+                isHighlightCurrentBlock = indentGuidesEnabled
+                isHighlightBracketPair = indentGuidesEnabled
                 typefaceText = Typeface.MONOSPACE
                 setTextSize(DEFAULT_TEXT_SIZE_SP)
                 setScaleTextSizes(MIN_PINCH_TEXT_SIZE_PX, MAX_PINCH_TEXT_SIZE_PX)
@@ -120,6 +144,8 @@ fun CodeEditorView(
                 subscribeEvent(SelectionChangeEvent::class.java) { _, _ ->
                     enforceSelectionColor(selfEditor)
                     enforceCurrentLineColor(selfEditor, selfEditor.isHighlightCurrentLine)
+                    val c = selfEditor.cursor
+                    currentOnCursor(c.leftLine + 1, c.leftColumn + 1)
                 }
 
                 // Same Content object as last time, so undo/redo history comes along.
@@ -127,7 +153,10 @@ fun CodeEditorView(
 
                 subscribeEvent(ContentChangeEvent::class.java) { event, _ ->
                     // Loading text into the view is not an edit.
-                    if (event.action != ContentChangeEvent.ACTION_SET_NEW_TEXT) currentOnEdited()
+                    if (event.action != ContentChangeEvent.ACTION_SET_NEW_TEXT) {
+                        currentOnEdited()
+                        diagTick.intValue++
+                    }
                     // Deferred so canUndo()/canRedo() are read after the undo stack has been updated.
                     post { currentOnHistory() }
                 }
@@ -178,6 +207,17 @@ fun CodeEditorView(
             editor.getComponent(Magnifier::class.java).isEnabled = magnifierEnabled
             if (editor.lineSpacingMultiplier != lineSpacingMultiplier) {
                 editor.setLineSpacing(0f, lineSpacingMultiplier)
+            }
+            if (editor.isWordwrap != wordWrapEnabled) {
+                editor.isWordwrap = wordWrapEnabled
+            }
+            if (editor.tabWidth != tabSize) {
+                editor.tabWidth = tabSize
+            }
+            if (editor.isBlockLineEnabled != indentGuidesEnabled) {
+                editor.isBlockLineEnabled = indentGuidesEnabled
+                editor.isHighlightCurrentBlock = indentGuidesEnabled
+                editor.isHighlightBracketPair = indentGuidesEnabled
             }
             val wordsVersion = textMate.userWords.version
             if (appliedWordsVersion[editor] != wordsVersion) {

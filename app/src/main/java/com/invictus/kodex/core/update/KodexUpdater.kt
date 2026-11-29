@@ -44,6 +44,12 @@ internal object UpdateVersion {
     private val TAG = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?$""")
     private val LAST_NUMBER = Regex("""(\d+)[^0-9]*$""")
 
+    fun baseCode(name: String): Long? {
+        val m = TAG.matchEntire(name.trim()) ?: return null
+        val (major, minor, patch) = m.groupValues.subList(1, 4).map { it.toLong() }
+        return major * 10_000 + minor * 100 + patch
+    }
+
     fun code(name: String): Long? {
         val m = TAG.matchEntire(name.trim()) ?: return null
         val (major, minor, patch) = m.groupValues.subList(1, 4).map { it.toLong() }
@@ -90,6 +96,8 @@ object UpdateChecker {
         if (channel == UpdateChannel.PREVIEW) checkPreviewRun(context)?.let { return it }
         val installed = UpdateVersion.code(installedVersionName)
             ?: return CheckResult.Failed("Unknown installed version: $installedVersionName")
+        val installedBase = UpdateVersion.baseCode(installedVersionName) ?: 0L
+        val isInstalledPreview = BuildConfig.PREVIEW_RUN > 0 || installedVersionName.contains("-beta.r", ignoreCase = true)
         val body = try {
             http.newCall(
                 Request.Builder().url(RELEASES_URL)
@@ -118,6 +126,12 @@ object UpdateChecker {
             if (channel == UpdateChannel.STABLE && prerelease) continue
             val tag = r.optString("tag_name")
             val code = UpdateVersion.code(tag) ?: continue
+            // A preview build (e.g. 1.3.0-beta.r3) is built on top of the 1.3.0 tag, so a release with
+            // the same base version (v1.3.0) is older than the preview; only offer strictly newer base versions.
+            if (isInstalledPreview) {
+                val base = UpdateVersion.baseCode(tag) ?: continue
+                if (base <= installedBase) continue
+            }
             if (code <= installed || (best != null && code <= best.first)) continue
             val notes = r.optString("body")
             val asset = pickAsset(context, r.optJSONArray("assets")) ?: continue

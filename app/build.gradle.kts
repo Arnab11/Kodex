@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -17,9 +19,10 @@ android {
         // by .github/scripts/version-from-tag.sh so pre-releases always sort below the stable).
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1030000 // 1.3.0 stable (see version-from-tag.sh)
         versionName = (project.findProperty("appVersionName") as String?) ?: "1.3.0"
-        // Commit this build was made from (CI passes -PgitSha=<full sha>). Empty for local builds.
-        // GitHub Manager compares it with the commit of a downloaded APK to show Open vs Update.
-        buildConfigField("String", "GIT_SHA", "\"${(project.findProperty("gitSha") as String?).orEmpty().trim()}\"")
+        // Commit this build was made from (CI passes -PgitSha=<full sha>, local builds fall back to git).
+        val resolvedGitSha = (project.findProperty("gitSha") as String?).orEmpty().trim().ifEmpty { getCommitSha() }
+        buildConfigField("String", "GIT_SHA", "\"$resolvedGitSha\"")
+        buildConfigField("int", "GIT_COUNT", getCommitCount())
         // When this APK was compiled. A non-preview build (PREVIEW_RUN == 0) compiled after a preview run
         // finished is newer than that preview, even if the commit compare is unavailable.
         buildConfigField("long", "BUILD_TIME_MS", "${System.currentTimeMillis()}L")
@@ -31,6 +34,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            versionNameSuffix = "-${getCommitCount()}"
         }
         release {
             // R8 code shrinking + obfuscation. Keep rules live in proguard-rules.pro
@@ -160,3 +164,34 @@ tasks.register<Exec>("buildNative") {
 // `int PREVIEW_RUN` into BuildConfig.
 fun previewRun(): String =
     System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: "0"
+
+fun runGitCommand(vararg args: String): String = try {
+    val process = ProcessBuilder("git", *args)
+        .directory(rootDir)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().readText().trim()
+    if (process.waitFor() == 0) output else ""
+} catch (_: Exception) {
+    ""
+}
+
+fun getCommitSha(): String = runGitCommand("rev-parse", "HEAD")
+
+fun getCommitCount(): String = runGitCommand("rev-list", "--count", "HEAD").toIntOrNull()?.toString() ?: "0"
+
+androidComponents {
+    val abiCodes = mapOf(
+        "armeabi-v7a" to 1,
+        "arm64-v8a" to 2,
+    )
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .find { it.filterType == FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            val baseCode = output.versionCode.orNull ?: 1
+            output.versionCode.set(baseCode * 10 + (abiCodes[abi] ?: 0))
+        }
+    }
+}

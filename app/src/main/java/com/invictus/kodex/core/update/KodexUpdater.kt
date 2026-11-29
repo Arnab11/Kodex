@@ -2,7 +2,7 @@ package com.invictus.kodex.core.update
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import com.invictus.kodex.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -84,15 +84,16 @@ object UpdateChecker {
     }
 
     /** Asks GitHub for the newest release of [channel] and compares it with [installedVersionName]. Blocking: call off the main thread. */
-    fun check(channel: UpdateChannel, installedVersionName: String): CheckResult {
+    fun check(context: Context, channel: UpdateChannel, installedVersionName: String): CheckResult {
         // Preview: the newest successful preview.yml run (APKs on Pages) is the primary feed. Without one
         // (no run yet, GitHub unreachable) fall through to hand-cut pre-releases below.
-        if (channel == UpdateChannel.PREVIEW) checkPreviewRun()?.let { return it }
+        if (channel == UpdateChannel.PREVIEW) checkPreviewRun(context)?.let { return it }
         val installed = UpdateVersion.code(installedVersionName)
             ?: return CheckResult.Failed("Unknown installed version: $installedVersionName")
         val body = try {
             http.newCall(
                 Request.Builder().url(RELEASES_URL)
+                    .header("Cache-Control", "no-cache")
                     .header("Accept", "application/vnd.github+json")
                     .header("X-GitHub-Api-Version", "2022-11-28")
                     .build(),
@@ -119,7 +120,7 @@ object UpdateChecker {
             val code = UpdateVersion.code(tag) ?: continue
             if (code <= installed || (best != null && code <= best.first)) continue
             val notes = r.optString("body")
-            val asset = pickAsset(r.optJSONArray("assets")) ?: continue
+            val asset = pickAsset(context, r.optJSONArray("assets")) ?: continue
             best = code to UpdateInfo(
                 tag = tag,
                 version = tag.removePrefix("v"),
@@ -139,6 +140,7 @@ object UpdateChecker {
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
         client.newCall(
             Request.Builder().url(url)
+                .header("Cache-Control", "no-cache")
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
                 .build(),
@@ -151,7 +153,7 @@ object UpdateChecker {
      * Result for the Preview channel from the newest successful preview.yml run, or null when that feed is
      * unavailable. A run only succeeds after its APKs were deployed to Pages, so the files exist once it is listed.
      */
-    private fun checkPreviewRun(): CheckResult? {
+    private fun checkPreviewRun(context: Context): CheckResult? {
         val run = runCatching {
             JSONObject(getJson(PREVIEW_RUNS_URL) ?: return null).optJSONArray("workflow_runs")?.optJSONObject(0)
         }.getOrNull() ?: return null
@@ -159,10 +161,10 @@ object UpdateChecker {
         if (number <= 0) return null
         val sha = run.optString("head_sha")
         if (number <= BuildConfig.PREVIEW_RUN) return CheckResult.UpToDate
-        if (currentBuildCoversPreview(sha, run.optString("updated_at"))) return CheckResult.UpToDate
+        if (currentBuildCoversPreview(sha)) return CheckResult.UpToDate
 
-        val abis = Build.SUPPORTED_ABIS.filter { it == "arm64-v8a" || it == "armeabi-v7a" } + "universal"
-        val abi = abis.first()
+        val preferredAbis = listOfNotNull(installedApkAbi(context), primaryDeviceAbi(), "universal").distinct()
+        val abi = preferredAbis.first()
         val name = "Kodex-$abi-preview-r$number.apk"
         val base = "$SITE_URL/previews/r$number"
         val notes = previewNotes(sha)
@@ -180,31 +182,18 @@ object UpdateChecker {
     }
 
     /**
-     * True when this build is at or past the preview, i.e. offering it would be a downgrade. Builds that did not
-     * come from preview.yml have PREVIEW_RUN == 0, so the run number alone calls every preview newer. For those:
-     * ask GitHub how our commit relates to the preview's ("ahead" / "identical" = covered, "behind" = really newer);
-     * if that can't be answered, a build compiled after the preview run finished is newer.
+     * True when this non-preview build already includes [previewSha]. Avoids comparing local build
+     * timestamps (which falsely treated any local/debug build compiled after the CI run as UpToDate).
      */
-    private fun currentBuildCoversPreview(previewSha: String, updatedAt: String): Boolean {
+    private fun currentBuildCoversPreview(previewSha: String): Boolean {
         if (BuildConfig.PREVIEW_RUN > 0) return false
-        val own = BuildConfig.GIT_SHA.takeIf { it.isNotBlank() }
-        if (previewSha.isNotBlank() && own != null) {
-            if (previewSha.equals(own, ignoreCase = true)) return true
-            val status = runCatching {
-                JSONObject(getJson("https://api.github.com/repos/$REPO/compare/$previewSha...$own", 6_000) ?: "{}").optString("status")
-            }.getOrDefault("")
-            when (status) {
-                "ahead", "identical" -> return true
-                "behind" -> return false
-            }
-        }
-        val at = runCatching {
-            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
-                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-                .parse(updatedAt)?.time
-        }.getOrNull() ?: return false
-        Log.i(TAG, "preview built at $at, this build at ${BuildConfig.BUILD_TIME_MS}")
-        return BuildConfig.BUILD_TIME_MS > at
+        val own = BuildConfig.GIT_SHA.takeIf { it.isNotBlank() } ?: return false
+        if (previewSha.isBlank()) return false
+        if (previewSha.equals(own, ignoreCase = true)) return true
+        val status = runCatching {
+            JSONObject(getJson("https://api.github.com/repos/$REPO/compare/$previewSha...$own", 6_000) ?: "{}").optString("status")
+        }.getOrDefault("")
+        return status == "ahead" || status == "identical"
     }
 
     /** "What's new" for a preview: the commit subjects since this build (or the latest ones), best effort. */
@@ -229,7 +218,7 @@ object UpdateChecker {
     /** SHA-256 of [name] from the preview's SHA256SUMS file on Pages; null when it can't be read (no check then). */
     private fun previewChecksum(url: String, name: String): String? = try {
         http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
-            .newCall(Request.Builder().url(url).build()).execute().use { r ->
+            .newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { r ->
                 if (!r.isSuccessful) null
                 else CHECKSUM.findAll(r.body?.string().orEmpty()).firstOrNull { it.groupValues[2] == name }?.groupValues?.get(1)?.lowercase()
             }
@@ -237,18 +226,40 @@ object UpdateChecker {
         null
     }
 
-    /** The APK for this phone's best ABI, else the universal one. Assets are named kodex-<tag>-<abi>.apk. */
-    private fun pickAsset(assets: JSONArray?): UpdateAsset? {
+    /** build.gradle.kts encodes the installed APK's ABI package in the last digit of its versionCode. */
+    private fun installedApkAbi(context: Context): String? {
+        val versionCode = runCatching {
+            PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
+        }.getOrNull() ?: return null
+        val abi = when ((versionCode % 10).toInt()) {
+            0 -> "universal"
+            1 -> "armeabi-v7a"
+            2 -> "arm64-v8a"
+            else -> null
+        }
+        return abi?.takeIf { it == "universal" || it in Build.SUPPORTED_ABIS }
+    }
+
+    private fun primaryDeviceAbi(): String? =
+        Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
+
+    /** The APK for this device's installed ABI, else primary ABI, else universal. Assets are named kodex-<tag>-<abi>.apk. */
+    private fun pickAsset(context: Context, assets: JSONArray?): UpdateAsset? {
         assets ?: return null
         val all = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk") }
         fun find(abi: String): JSONObject? = all.firstOrNull { it.optString("name").endsWith("-$abi.apk") }
-        val chosen = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { find(it) } ?: find("universal") ?: return null
+        val preferred = listOfNotNull(installedApkAbi(context), primaryDeviceAbi(), "universal").distinct()
+        val chosen = preferred.firstNotNullOfOrNull { find(it) } ?: return null
         return UpdateAsset(chosen.optString("name"), chosen.optString("browser_download_url"), chosen.optLong("size"))
     }
 }
 
+private object RetryWithoutRangeSignal : IOException("Stored partial is not resumable")
+
 /** Resumable download into the app cache (a .part file keeps what was already fetched), with a SHA-256 check when known. */
 internal object UpdateDownloader {
+    private val CONTENT_RANGE_REGEX = Regex("""bytes (\d+)-(\d+)/(?:\d+|\*)""")
+
     fun dir(context: Context): File = File(context.cacheDir, "gh_apk/kodex-update").apply { mkdirs() }
 
     /** Blocking. [onProgress] gets (bytes so far, total or -1). Throws IOException on failure. */
@@ -260,14 +271,42 @@ internal object UpdateDownloader {
         target.delete()
 
         val part = File(dir, info.asset.name + ".part")
-        var have = if (part.exists()) part.length() else 0L
+        try {
+            return downloadAttempt(info, part, target, allowResume = true, onProgress = onProgress)
+        } catch (_: RetryWithoutRangeSignal) {
+            part.delete()
+        }
+        return downloadAttempt(info, part, target, allowResume = false, onProgress = onProgress)
+    }
+
+    private fun downloadAttempt(
+        info: UpdateInfo,
+        part: File,
+        target: File,
+        allowResume: Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ): File {
+        var have = if (allowResume && part.exists()) part.length() else 0L
         val request = Request.Builder().url(info.asset.url).apply {
             if (have > 0) header("Range", "bytes=$have-")
         }.build()
         UpdateChecker.http.newCall(request).execute().use { r ->
+            if (r.code == 416 && allowResume) {
+                part.delete()
+                throw RetryWithoutRangeSignal
+            }
             if (!r.isSuccessful) throw IOException("Download failed (${r.code})")
             val resumed = r.code == 206
-            if (!resumed) have = 0L
+            if (resumed) {
+                val range = CONTENT_RANGE_REGEX.matchEntire(r.header("Content-Range").orEmpty())
+                if (range == null || range.groupValues[1].toLongOrNull() != have) {
+                    part.delete()
+                    if (allowResume) throw RetryWithoutRangeSignal
+                    throw IOException("Server returned an invalid download range")
+                }
+            } else {
+                have = 0L
+            }
             val total = (r.body?.contentLength() ?: -1L).let { if (it > 0) it + have else info.asset.size }
             val body = r.body ?: throw IOException("Empty download")
             RandomAccessFile(part, "rw").use { out ->
@@ -285,14 +324,19 @@ internal object UpdateDownloader {
                     }
                 }
             }
+            if (info.asset.size > 0 && part.length() != info.asset.size) {
+                part.delete()
+                if (resumed) throw RetryWithoutRangeSignal
+                throw IOException("Download incomplete, try again")
+            }
+            if (!verified(part, info)) {
+                part.delete()
+                if (resumed) throw RetryWithoutRangeSignal
+                throw IOException("Checksum does not match, download discarded")
+            }
+            if (!part.renameTo(target)) throw IOException("Could not save the update")
+            return target
         }
-        if (info.asset.size > 0 && part.length() != info.asset.size) throw IOException("Download incomplete, try again")
-        if (!verified(part, info)) {
-            part.delete()
-            throw IOException("Checksum does not match, download discarded")
-        }
-        if (!part.renameTo(target)) throw IOException("Could not save the update")
-        return target
     }
 
     private fun verified(file: File, info: UpdateInfo): Boolean {

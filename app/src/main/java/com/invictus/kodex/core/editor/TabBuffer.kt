@@ -61,6 +61,9 @@ class TabBuffer(
     var scrollX: Int = 0
     var scrollY: Int = 0
 
+    /** Collapsed fold regions `(startLine, endLine)` remembered across tab switches. */
+    var foldedRegions: List<Pair<Int, Int>> = emptyList()
+
     /** Survives close-all/close-others and is placed first in the tab row. */
     var isPinned: Boolean = false
 

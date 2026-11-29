@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import com.invictus.kodex.R
+import com.invictus.kodex.core.editor.folding.EditorFoldingAdapter
 import io.github.rosemoe.sora.widget.CodeEditor
 import java.io.File
 
@@ -36,6 +37,9 @@ object EditorActionRegistry {
         MoveLineUpAction,
         MoveLineDownAction,
         ToggleCommentAction,
+        ToggleFoldAction,
+        FoldAllAction,
+        UnfoldAllAction,
     )
 }
 
@@ -429,5 +433,41 @@ object ToggleCommentAction : EditorAction {
                 else -> "$indent$open $rest $close"
             }
         }
+    }
+}
+
+object ToggleFoldAction : EditorAction {
+    override val id = "toggle_fold"
+    override val labelRes = R.string.qa_toggle_fold
+
+    override fun isAvailable(editor: CodeEditor, filePath: String?, context: Context): Boolean =
+        EditorFoldingAdapter.hasFoldableRegions(editor)
+
+    override fun perform(editor: CodeEditor, filePath: String?, context: Context) {
+        EditorFoldingAdapter.toggleAtLine(editor, editor.cursor.leftLine)
+    }
+}
+
+object FoldAllAction : EditorAction {
+    override val id = "fold_all"
+    override val labelRes = R.string.qa_fold_all
+
+    override fun isAvailable(editor: CodeEditor, filePath: String?, context: Context): Boolean =
+        EditorFoldingAdapter.hasFoldableRegions(editor)
+
+    override fun perform(editor: CodeEditor, filePath: String?, context: Context) {
+        EditorFoldingAdapter.foldAll(editor)
+    }
+}
+
+object UnfoldAllAction : EditorAction {
+    override val id = "unfold_all"
+    override val labelRes = R.string.qa_unfold_all
+
+    override fun isAvailable(editor: CodeEditor, filePath: String?, context: Context): Boolean =
+        EditorFoldingAdapter.hasCollapsedRegions(editor)
+
+    override fun perform(editor: CodeEditor, filePath: String?, context: Context) {
+        EditorFoldingAdapter.expandAll(editor)
     }
 }

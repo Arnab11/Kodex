@@ -139,6 +139,13 @@ class EditorViewModel(
         viewModelScope.launch { settingsStore.setIndentGuidesEnabled(enabled) }
     }
 
+    val codeFoldingEnabled: StateFlow<Boolean> = settingsStore.codeFoldingEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setCodeFoldingEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setCodeFoldingEnabled(enabled) }
+    }
+
     val trimTrailingWhitespace: StateFlow<Boolean> = settingsStore.trimTrailingWhitespace
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

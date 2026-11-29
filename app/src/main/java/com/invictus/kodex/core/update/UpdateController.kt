@@ -108,7 +108,7 @@ object UpdateController {
         _state.value = UpdateState.Checking
         job = scope.launch {
             val installed = installedVersionName()
-            val result = withContext(Dispatchers.IO) { UpdateChecker.check(_channel.value, installed) }
+            val result = withContext(Dispatchers.IO) { UpdateChecker.check(app, _channel.value, installed) }
             when (result) {
                 is CheckResult.UpToDate -> _state.value = UpdateState.UpToDate
                 is CheckResult.Failed -> _state.value = if (manual) UpdateState.Error(result.message) else UpdateState.Idle

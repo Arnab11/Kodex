@@ -111,6 +111,10 @@ class GitBranchesViewModel(
         val createName: String = "",
         val renameTarget: String? = null,
         val renameName: String = "",
+        val renameAlsoRemote: Boolean = true,
+        /** Local branch waiting for the "reset to remote" confirmation. */
+        val resetTarget: GitBranchDetail? = null,
+        val syncAllConfirm: Boolean = false,
         val deleteTarget: String? = null,
         val deleteAlsoRemote: Boolean = false,
         /** Full remote ref, e.g. "origin/feature", waiting for the delete-on-remote confirmation. */
@@ -288,20 +292,124 @@ class GitBranchesViewModel(
     fun onRenameChange(v: String) = _ui.update { it.copy(renameName = v) }
     fun dismissRename() = _ui.update { it.copy(renameTarget = null) }
 
-    fun rename() {
+    fun rename(alsoRemote: Boolean = false) {
         val target = _ui.value.renameTarget ?: return
         val name = _ui.value.renameName.trim()
         if (name.isEmpty()) return
+        val upstream = _ui.value.branches.firstOrNull { it.name == target && !it.isRemote }?.upstream
+        val remote = upstream?.substringBefore('/')
+        val remoteBranch = upstream?.substringAfter('/')
+        val doRemote = alsoRemote && remote != null && name != target
+        val host = remote?.let { session.remoteUrl(it)?.let { u -> com.invictus.kodex.core.git.normalizeHost(u) } }
+        if (doRemote && host != null && credentialStore.get(host) == null) {
+            askToken(host) { rename(alsoRemote) }
+            return
+        }
         viewModelScope.launch(io) {
+            _ui.update { it.copy(busy = true, progressTask = "") }
             when (val r = session.renameBranch(target, name)) {
                 is GitResult.Ok -> {
                     _ui.update { it.copy(renameTarget = null) }
-                    _messages.value = "Branch renamed to '$name'"
+                    if (doRemote && remote != null && remoteBranch != null) {
+                        val cred = host?.let { credentialStore.get(it) }
+                        val provider = cred?.let { GitTokenCredentialsProvider(it.username, it.token) }
+                        when (val rr = session.renameRemoteBranch(remote, remoteBranch, name, provider)) {
+                            is GitResult.Ok -> _messages.value = "Renamed to '$name' (local + $remote)"
+                            is GitResult.Err -> {
+                                _messages.value = "Renamed locally; remote rename failed"
+                                _ui.update { it.copy(error = rr.error) }
+                            }
+                        }
+                    } else {
+                        _messages.value = "Branch renamed to '$name'"
+                    }
                     load()
+                    if (doRemote) fetchAllQuietly()
                 }
                 is GitResult.Err -> _ui.update { it.copy(error = r.error) }
             }
+            _ui.update { it.copy(busy = false, progressTask = "") }
         }
+    }
+
+    fun askSyncAll() = _ui.update { it.copy(syncAllConfirm = true) }
+    fun dismissSyncAll() = _ui.update { it.copy(syncAllConfirm = false) }
+
+    fun confirmSyncAll() {
+        _ui.update { it.copy(syncAllConfirm = false) }
+        syncAll()
+    }
+
+    private fun syncAll() {
+        val remote = _ui.value.remotes.firstOrNull { it.name == "origin" }?.name
+            ?: _ui.value.remotes.firstOrNull()?.name
+            ?: run { _messages.value = "No remote configured"; return }
+        val host = session.remoteUrl(remote)?.let { com.invictus.kodex.core.git.normalizeHost(it) }
+        val cred = host?.let { credentialStore.get(it) }
+        if (host != null && cred == null) {
+            askToken(host) { syncAll() }
+            return
+        }
+        if (_ui.value.busy) return
+        viewModelScope.launch(io) {
+            _ui.update { it.copy(busy = true, progressTask = "") }
+            val provider = cred?.let { GitTokenCredentialsProvider(it.username, it.token) }
+            when (val r = session.syncAllToRemote(remote, provider)) {
+                is GitResult.Ok -> {
+                    val (reset, created, untouched) = r.value
+                    _messages.value = "Synced with $remote: $reset reset, $created new" +
+                        if (untouched > 0) ", $untouched local-only kept" else ""
+                    load("sync-all")
+                }
+                is GitResult.Err -> {
+                    if (host != null && r.error.authFailure.isAuthError()) askToken(host) { syncAll() }
+                    else _ui.update { it.copy(error = r.error) }
+                }
+            }
+            _ui.update { it.copy(busy = false, progressTask = "") }
+        }
+    }
+
+    fun askResetToRemote(b: GitBranchDetail) = _ui.update { it.copy(resetTarget = b) }
+    fun dismissResetToRemote() = _ui.update { it.copy(resetTarget = null) }
+
+    fun confirmResetToRemote() {
+        val b = _ui.value.resetTarget ?: return
+        _ui.update { it.copy(resetTarget = null) }
+        resetToRemote(b)
+    }
+
+    private fun resetToRemote(b: GitBranchDetail) {
+        val remote = b.upstream?.substringBefore('/')
+            ?: _ui.value.remotes.firstOrNull { it.name == "origin" }?.name
+            ?: _ui.value.remotes.firstOrNull()?.name
+            ?: run { _messages.value = "No remote configured"; return }
+        val remoteBranch = b.upstream?.substringAfter('/') ?: b.name
+        val host = session.remoteUrl(remote)?.let { com.invictus.kodex.core.git.normalizeHost(it) }
+        val cred = host?.let { credentialStore.get(it) }
+        if (host != null && cred == null) {
+            askToken(host) { resetToRemote(b) }
+            return
+        }
+        viewModelScope.launch(io) {
+            _ui.update { it.copy(busy = true, progressTask = "") }
+            val provider = cred?.let { GitTokenCredentialsProvider(it.username, it.token) }
+            when (val r = session.resetBranchToRemote(b.name, remote, remoteBranch, provider)) {
+                is GitResult.Ok -> { _messages.value = "'${b.name}' reset to $remote/$remoteBranch"; load() }
+                is GitResult.Err -> {
+                    if (host != null && r.error.authFailure.isAuthError()) askToken(host) { resetToRemote(b) }
+                    else _ui.update { it.copy(error = r.error) }
+                }
+            }
+            _ui.update { it.copy(busy = false, progressTask = "") }
+        }
+    }
+
+    /** Manual refresh: fetch every remote (prunes deleted ones) and reload the lists. */
+    fun refresh() {
+        if (_ui.value.fetching) return
+        load("manual-refresh")
+        fetchAllQuietly()
     }
 
     fun openDelete(name: String) = _ui.update { it.copy(deleteTarget = name, deleteAlsoRemote = false) }
@@ -597,6 +705,19 @@ fun GitBranchesScreen(projectPath: String, onBack: () -> Unit) {
                     }
                 },
                 actions = {
+                    if (ui.fetching) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            Modifier.padding(horizontal = 12.dp).size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        IconButton(onClick = vm::refresh) {
+                            Icon(XIcons.Refresh, contentDescription = "Refresh")
+                        }
+                    }
+                    IconButton(onClick = vm::askSyncAll, enabled = !ui.busy) {
+                        Icon(XIcons.Sync, contentDescription = "Sync all with remote")
+                    }
                     Button(
                         onClick = { vm.openCreate() },
                         contentPadding = PaddingValues(start = 10.dp, end = 14.dp),
@@ -649,6 +770,7 @@ fun GitBranchesScreen(projectPath: String, onBack: () -> Unit) {
                         onDelete = { vm.openDelete(b.name) },
                         onDeleteRemote = { vm.openDeleteRemote(b.name) },
                         onMakeDefault = { vm.askMakeDefault(b) },
+                        onResetToRemote = { vm.askResetToRemote(b) },
                     )
                 }
             }
@@ -667,14 +789,16 @@ fun GitBranchesScreen(projectPath: String, onBack: () -> Unit) {
             onDismiss = vm::dismissCreate,
         )
     }
-    ui.renameTarget?.let {
+    ui.renameTarget?.let { target ->
+        val hasUpstream = ui.branches.firstOrNull { it.name == target && !it.isRemote }?.upstream != null
         GitFieldsDialog(
             title = stringResource(R.string.git_branch_rename),
             fields = listOf(stringResource(R.string.git_branch_rename_hint) to ui.renameName),
             confirmLabel = stringResource(R.string.action_save),
-            onConfirm = { values, _ ->
+            showCheckbox = if (hasUpstream) "Also rename on remote (GitHub)" to true else null,
+            onConfirm = { values, checked ->
                 vm.onRenameChange(values[0])
-                vm.rename()
+                vm.rename(alsoRemote = hasUpstream && checked)
             },
             onDismiss = vm::dismissRename,
         )
@@ -737,6 +861,30 @@ fun GitBranchesScreen(projectPath: String, onBack: () -> Unit) {
             onDismiss = vm::dismissDeleteRemote,
         )
     }
+    if (ui.syncAllConfirm) {
+        GitConfirmDialog(
+            title = "Sync all with remote",
+            text = "Fetches the remote, then hard-resets every local branch to its remote copy and creates local" +
+                " branches for remote-only ones, like GitHub. Local commits and uncommitted changes on those" +
+                " branches will be lost. Local branches that don't exist on the remote are kept.",
+            confirmLabel = "Sync all",
+            danger = true,
+            onConfirm = vm::confirmSyncAll,
+            onDismiss = vm::dismissSyncAll,
+        )
+    }
+    ui.resetTarget?.let { b ->
+        val ref = b.upstream ?: "origin/${b.name}"
+        GitConfirmDialog(
+            title = "Reset to remote",
+            text = "'${b.name}' will be fetched and hard-reset to $ref. Local commits and uncommitted changes on it will be lost" +
+                " (↑${b.ahead ?: "?"} ↓${b.behind ?: "?"}).",
+            confirmLabel = "Reset",
+            danger = true,
+            onConfirm = vm::confirmResetToRemote,
+            onDismiss = vm::dismissResetToRemote,
+        )
+    }
     if (ui.forcePushConfirm) {
         GitConfirmDialog(
             title = stringResource(R.string.git_force_push),
@@ -772,6 +920,7 @@ private fun BranchCard(
     onDelete: () -> Unit,
     onDeleteRemote: () -> Unit,
     onMakeDefault: () -> Unit,
+    onResetToRemote: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(
@@ -876,6 +1025,10 @@ private fun BranchCard(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.git_branch_make_default)) },
                             onClick = { menuOpen = false; onMakeDefault() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reset to remote") },
+                            onClick = { menuOpen = false; onResetToRemote() },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.git_branch_rename)) },

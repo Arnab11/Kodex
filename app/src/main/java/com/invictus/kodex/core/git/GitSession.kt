@@ -445,7 +445,7 @@ class GitSession(
             fun disk(): List<String> = diskFiles ?: walkDiskFiles(workTree).also { diskFiles = it }
 
             val items = LinkedHashMap<String, GitRemoveItem>()
-            for (req in requests) for (raw in req.patterns) {
+            for (req in requests) for (rawPattern in req.patterns) for (raw in expandBraces(rawPattern)) {
                 val p = safeRemovePattern(raw)
                 val matches: Collection<String> = if (p.any { it == '*' || it == '?' || it == '[' }) {
                     val re = globToRegex(p)
@@ -536,6 +536,32 @@ class GitSession(
                 return FileVisitResult.CONTINUE
             }
         })
+        return out
+    }
+
+    /** Shell-style `{a,b,c}` expansion (nested + multiple groups), since pasted commands never went through a shell. */
+    private fun expandBraces(pattern: String): List<String> {
+        val open = pattern.indexOf('{')
+        if (open < 0) return listOf(pattern)
+        var depth = 0
+        var close = -1
+        val commas = mutableListOf<Int>()
+        for (i in open until pattern.length) {
+            when (pattern[i]) {
+                '{' -> depth++
+                '}' -> { depth--; if (depth == 0) { close = i; break } }
+                ',' -> if (depth == 1) commas += i
+            }
+        }
+        if (close < 0 || commas.isEmpty()) return listOf(pattern)
+        val prefix = pattern.substring(0, open)
+        val suffix = pattern.substring(close + 1)
+        val bounds = listOf(open) + commas + listOf(close)
+        val out = ArrayList<String>()
+        for (k in 0 until bounds.size - 1) {
+            val alt = pattern.substring(bounds[k] + 1, bounds[k + 1])
+            out += expandBraces(prefix + alt + suffix)
+        }
         return out
     }
 
@@ -1213,6 +1239,126 @@ class GitSession(
             }
         }
         Unit
+    }
+
+    /**
+     * Renames [old] to [new] on [remote] (push new, repoint local upstream, delete old).
+     * The local branch must already be renamed to [new].
+     */
+    suspend fun renameRemoteBranch(
+        remote: String,
+        old: String,
+        new: String,
+        credentials: CredentialsProvider?,
+    ): GitResult<Unit> = ioOp(TITLE_BRANCH) {
+        val o = old.trim()
+        val n = new.trim()
+        timedLock {
+            val pushed = git.push().setRemote(remote).setCredentialsProvider(credentials)
+                .setRefSpecs(RefSpec("refs/heads/$n:refs/heads/$n")).call()
+            checkTagPushResults(pushed.flatMap { it.remoteUpdates }, n, remote, force = false, what = "branch")
+            val cfg = repository.config
+            cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, n, ConfigConstants.CONFIG_KEY_REMOTE, remote)
+            cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, n, ConfigConstants.CONFIG_KEY_MERGE, "refs/heads/$n")
+            cfg.save()
+            if (o != n) {
+                val deleted = git.push().setRemote(remote).setCredentialsProvider(credentials)
+                    .setRefSpecs(RefSpec(":refs/heads/$o")).call()
+                checkTagPushResults(deleted.flatMap { it.remoteUpdates }, o, remote, force = true, what = "branch")
+                runCatching {
+                    repository.updateRef("refs/remotes/$remote/$o").apply { isForceUpdate = true }.delete()
+                }
+            }
+        }
+        Unit
+    }
+
+    /**
+     * Fetches [remote] (pruned), points local [branch] at `remote/[remoteBranch]` (hard reset if it is
+     * checked out, ref force-move otherwise) and sets that as its upstream.
+     */
+    suspend fun resetBranchToRemote(
+        branch: String,
+        remote: String,
+        remoteBranch: String,
+        credentials: CredentialsProvider?,
+    ): GitResult<Unit> = ioOp(TITLE_BRANCH) {
+        timedLock {
+            git.fetch().setRemote(remote).setCredentialsProvider(credentials)
+                .setRemoveDeletedRefs(true).call()
+            val target = repository.resolve("refs/remotes/$remote/$remoteBranch")
+                ?: throw IllegalStateException("'$remote/$remoteBranch' doesn't exist on the remote (renamed or deleted?).")
+            if (branch == currentBranchName()) {
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(target.name).call()
+            } else {
+                val u = repository.updateRef("refs/heads/$branch")
+                u.setNewObjectId(target)
+                u.setForceUpdate(true)
+                u.forceUpdate()
+            }
+            val cfg = repository.config
+            cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, branch, ConfigConstants.CONFIG_KEY_REMOTE, remote)
+            cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, branch, ConfigConstants.CONFIG_KEY_MERGE, "refs/heads/$remoteBranch")
+            cfg.save()
+        }
+        Unit
+    }
+
+    /**
+     * Mirrors [remote] locally: fetch (pruned), then every local branch is moved to its remote
+     * counterpart (its upstream, else `remote/<same name>`), and remote branches with no local copy get one.
+     * Local branches with no remote counterpart are left alone. Returns (reset, created, untouched).
+     */
+    suspend fun syncAllToRemote(
+        remote: String,
+        credentials: CredentialsProvider?,
+    ): GitResult<Triple<Int, Int, Int>> = ioOp(TITLE_BRANCH) {
+        timedLock {
+            git.fetch().setRemote(remote).setCredentialsProvider(credentials)
+                .setRemoveDeletedRefs(true).call()
+            val cfg = repository.config
+            val current = currentBranchName()
+            val localNames = git.branchList().call().map { it.name.removePrefix("refs/heads/") }
+            var reset = 0
+            var created = 0
+            var untouched = 0
+            val claimed = HashSet<String>()
+            fun point(branch: String, rBranch: String, target: ObjectId) {
+                if (branch == current) {
+                    git.reset().setMode(ResetCommand.ResetType.HARD).setRef(target.name).call()
+                } else {
+                    val u = repository.updateRef("refs/heads/$branch")
+                    u.setNewObjectId(target)
+                    u.setForceUpdate(true)
+                    u.forceUpdate()
+                }
+                cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, branch, ConfigConstants.CONFIG_KEY_REMOTE, remote)
+                cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, branch, ConfigConstants.CONFIG_KEY_MERGE, "refs/heads/$rBranch")
+            }
+            for (name in localNames) {
+                val up = upstreamOf(name)
+                val rBranch = if (up != null && up.remote == remote) up.branch else name
+                val target = repository.resolve("refs/remotes/$remote/$rBranch")
+                if (target == null) { untouched++; continue }
+                point(name, rBranch, target)
+                claimed += rBranch
+                reset++
+            }
+            for (ref in remoteBranchNames().filter { it.startsWith("$remote/") }) {
+                val rBranch = ref.removePrefix("$remote/")
+                if (rBranch in claimed || rBranch in localNames) continue
+                val target = repository.resolve("refs/remotes/$ref") ?: continue
+                val u = repository.updateRef("refs/heads/$rBranch")
+                u.setNewObjectId(target)
+                u.setForceUpdate(true)
+                u.update()
+                cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, rBranch, ConfigConstants.CONFIG_KEY_REMOTE, remote)
+                cfg.setString(ConfigConstants.CONFIG_BRANCH_SECTION, rBranch, ConfigConstants.CONFIG_KEY_MERGE, "refs/heads/$rBranch")
+                created++
+            }
+            cfg.save()
+            Triple(reset, created, untouched)
+        }
     }
 
     suspend fun deleteBranch(name: String, force: Boolean): GitResult<Unit> = ioOp(TITLE_BRANCH) {

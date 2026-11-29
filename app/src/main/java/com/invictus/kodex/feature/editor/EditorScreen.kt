@@ -264,16 +264,18 @@ fun EditorScreen(
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { event ->
             val matched = com.invictus.kodex.core.editor.Keybindings.match(keybindings, event)
-            val action = matched ?: if (
+            val action = matched ?: when {
                 com.invictus.kodex.core.editor.KeyCombo(
                     android.view.KeyEvent.KEYCODE_EQUALS,
                     ctrl = true,
                     shift = true,
-                ).matches(event)
-            ) {
-                com.invictus.kodex.core.editor.KeyAction.ZOOM_IN
-            } else {
-                null
+                ).matches(event) -> com.invictus.kodex.core.editor.KeyAction.ZOOM_IN
+                com.invictus.kodex.core.editor.KeyCombo(
+                    android.view.KeyEvent.KEYCODE_B,
+                    ctrl = true,
+                    shift = true,
+                ).matches(event) -> com.invictus.kodex.core.editor.KeyAction.TOGGLE_SIDEBAR
+                else -> null
             }
             when (action ?: return@onPreviewKeyEvent false) {
                 com.invictus.kodex.core.editor.KeyAction.SAVE -> {
